@@ -10,7 +10,7 @@ Accepted
 The game projects a square farm grid into a 2:1 dimetric diamond view. M1-M5 draw pre-rendered sprites on quads; M6 may replace them with low-poly meshes. Cursor picking must map screen positions to exact `CellCoord`s at four zoom steps and four 90-degree camera headings, without a rewrite between milestones.
 
 ## Decision
-Use Bevy `Camera3d` with `OrthographicProjection` (`ScalingMode::FixedVertical`) from M1 onward. Place the camera at a 45-degree azimuth and a 26.565-degree elevation (`atan(0.5)`) for pixel-aligned 2:1 projection. Derive picking from a ray cast onto the ground plane, with rotation applied before cell conversion.
+Use Bevy `Camera3d` with `OrthographicProjection` (`ScalingMode::FixedVertical`) from M1 onward. Place the camera at a 45-degree azimuth and a 30-degree elevation for pixel-aligned 2:1 projection. A 26.565-degree elevation (`atan(0.5)`) gives a 2.236:1 diamond, so M1 uses 30 degrees instead. Derive picking from a ray cast onto the ground plane, with rotation applied before cell conversion.
 
 Render sprites on 3D quads with an isometric depth key. Keep `anchor_px` metadata in the asset manifest so depth sorting stays deterministic when art changes.
 

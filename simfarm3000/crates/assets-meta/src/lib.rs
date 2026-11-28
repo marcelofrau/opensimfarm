@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -109,6 +110,91 @@ fn check_path(id: &str, path: &str, errors: &mut Vec<String>) {
     }
 }
 
+/// Checks that every declared file exists and matches its declared PNG header.
+pub fn validate_manifest_files(manifest: &Manifest, assets_root: &Path) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+
+    for (id, sprite) in &manifest.sprites {
+        let Some(path) = resolve_asset(assets_root, id, &sprite.path, &mut errors) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            errors.push(format!("{id}: cannot read {}", path.display()));
+            continue;
+        };
+        match png_header(&bytes) {
+            Ok((width, height, depth, color_type)) => {
+                if [width, height] != sprite.size_px {
+                    errors.push(format!(
+                        "{id}: PNG is {width}x{height}, manifest declares {:?}",
+                        sprite.size_px
+                    ));
+                }
+                if depth != 8 || color_type != 6 {
+                    errors.push(format!("{id}: PNG must be RGBA8"));
+                }
+            }
+            Err(reason) => errors.push(format!("{id}: {reason}")),
+        }
+    }
+
+    for (id, path) in manifest
+        .audio
+        .music
+        .iter()
+        .chain(manifest.audio.sfx.iter())
+    {
+        let Some(full_path) = resolve_asset(assets_root, id, path, &mut errors) else {
+            continue;
+        };
+        if !matches!(
+            full_path.extension().and_then(|ext| ext.to_str()),
+            Some("ogg" | "wav")
+        ) {
+            errors.push(format!("{id}: audio must be .ogg or .wav"));
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn resolve_asset<'a>(
+    assets_root: &'a Path,
+    id: &str,
+    path: &'a str,
+    errors: &mut Vec<String>,
+) -> Option<std::path::PathBuf> {
+    let relative = Path::new(path);
+    if relative.is_absolute()
+        || relative
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        errors.push(format!("{id}: asset path must stay inside assets/"));
+        return None;
+    }
+    let full_path = assets_root.join(relative);
+    if !full_path.is_file() {
+        errors.push(format!("{id}: missing {}", full_path.display()));
+        return None;
+    }
+    Some(full_path)
+}
+
+fn png_header(bytes: &[u8]) -> Result<(u32, u32, u8, u8), &'static str> {
+    const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+    if bytes.len() < 26 || bytes[..8] != SIGNATURE || &bytes[12..16] != b"IHDR" {
+        return Err("not a PNG file");
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    Ok((width, height, bytes[24], bytes[25]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +221,13 @@ mod tests {
     fn real_manifest_is_valid() {
         let manifest = parse_manifest(REAL_MANIFEST).expect("manifest parses");
         validate_manifest(&manifest).expect("manifest validates");
+    }
+
+    #[test]
+    fn real_manifest_files_exist_and_match_headers() {
+        let manifest = parse_manifest(REAL_MANIFEST).expect("manifest parses");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        validate_manifest_files(&manifest, &root).expect("asset files validate");
     }
 
     #[test]

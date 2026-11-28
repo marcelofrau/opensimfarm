@@ -15,7 +15,7 @@ SimCity 3000's timeless appeal comes from crisp 2:1 isometric readability, warm 
 ### Projection & Tile Geometry
 - **Projection**: True **2:1 dimetric / isometric** (`tile_width = 2 × tile_height`).
   - Camera azimuth: `45°` (rotatable in `90°` steps: `45°, 135°, 225°, 315°`).
-  - Camera elevation angle: `30°` (classic SC3000/SC4 orthographic feel; `atan(0.5) ≈ 26.565°` for exact 2:1 pixel-aligned diamond projection).
+  - Camera elevation angle: `30°` (classic SC3000/SC4 orthographic feel; at 45° azimuth this gives an exact 2:1 pixel-aligned diamond).
 - **Base cell resolution (HD 2:1 master)**:
   - **Master tile diamond**: **`128 × 64 px`** per 1×1 terrain cell (gives sharp detail on 1080p/1440p/4K screens without blurry upscaling, while keeping classic crisp miniature clarity).
   - **2×2 building footprint**: `256 px` wide base diamond, up to `256–320 px` tall (allows barn roofs, silos, water towers, and windmills to rise cleanly above the ground plane).

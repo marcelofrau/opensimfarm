@@ -5,3 +5,5 @@ edition.workspace = true
 
 [dependencies]
 bevy.workspace = true
+sf3k-sim.workspace = true
+sf3k-assets-meta.workspace = true

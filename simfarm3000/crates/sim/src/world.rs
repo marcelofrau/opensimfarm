@@ -1,7 +1,7 @@
 use glam::UVec2;
 use serde::{Deserialize, Serialize};
 
-use crate::{CellCoord, DEFAULT_MAP_SIZE, FieldBounds, PlotCoord, Rng};
+use crate::{CellCoord, DEFAULT_MAP_SIZE, FieldBounds, PlotCoord, Rng, WorldGrid};
 
 pub const CURRENT_FORMAT_VERSION: u32 = 1;
 pub const MAX_BULLDOZE_EXTENT: u32 = 64;
@@ -50,7 +50,7 @@ pub enum SimEvent {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolPreview {
     pub valid_cells: Vec<CellCoord>,
     pub invalid_cells: Vec<CellCoord>,
@@ -73,6 +73,7 @@ pub struct WorldState {
     pub height: u32,
     pub cash: i64,
     pub rng: Rng,
+    pub grid: WorldGrid,
 }
 
 impl WorldState {
@@ -85,6 +86,7 @@ impl WorldState {
             height: DEFAULT_MAP_SIZE,
             cash: 0,
             rng: Rng::new(seed),
+            grid: WorldGrid::new(DEFAULT_MAP_SIZE, DEFAULT_MAP_SIZE),
         }
     }
 

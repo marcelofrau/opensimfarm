@@ -1,6 +1,6 @@
 # SimFarm 3000 — Master Technical Plan (v2)
 
-Status: **M0 implemented; exit gate green on Windows. M1 not started.**
+Status: **M1 implemented; automated gates green on Windows. Manual QA and Linux exit gate pending. M2 not started.**
 Date: 2026-11-28.
 Decision owner: Marcelo Frauches.
 Purpose: Complete architectural contract, milestone execution blueprint, and agent-execution guide so small/specialized agents can implement SimFarm 3000 incrementally without guesswork, architectural drift, or silent regressions.
@@ -217,16 +217,15 @@ Every milestone ends with an explicit **Exit Gate** and owner review (`"sim"` / 
 **Goal**: Open a real Bevy window showing an isometric terrain grid with SC3000-style base ground tiles, smooth pan/zoom/rotate-90°, accurate cell picking, drag preview, and working `.sfarm` save/load.
 **Owners**: `sf3k-render`, `sf3k-sim`, `sf3k-assets`, `sf3k-qa`
 
-- [ ] Implement `WorldGrid` (`96×96` default, configurable to `112×112`) with layered terrain/elevation/water/owner/object arrays in `crates/sim`.
-- [ ] Implement `WorldGen` basic terrain generator (flat/rolling terrain, river/pond, starting 16×16 farm + homestead + initial town plot) in `crates/sim`.
-- [ ] Produce M1 SC3000 starter terrain & cursor sprites (`grass`, `dirt`, `plowed`, `water`, `paved_road`, `dirt_road`, `fence`, `selection_diamond`, `hover_cursor`) via `sf3k-assets`.
-- [ ] Implement `Camera3d` + `OrthographicProjection` (`ScalingMode::FixedVertical`) with WASD/middle-drag pan, mouse-wheel zoom (4 discrete SC3000-like zoom steps + smooth interpolation), and optional 90° snap rotation (`Q`/`E`).
-- [ ] Implement ray-to-ground-plane picking converting screen cursor -> exact `CellCoord` (tested across all zoom levels and aspect ratios).
-- [ ] Implement drag-to-build L-path preview (roads/fences) and rectangular preview (bulldoze, max 64×64) with preview-before-commit contract.
-- [ ] Implement `.sfarm` v1 read/write + `blake3` hash verification in `crates/io` and `sf3k-cli info/verify`.
-- [ ] **Exit Gate M1**:
-  - `cargo test --workspace` passes (including picking math unit tests, drag L-path unit tests, `.sfarm` round-trip hash equality test).
-  - App launches on Windows and Linux, renders isometric map, pans/zooms smoothly, previews and commits roads/fences/bulldoze, saves and reloads `.sfarm` identically.
+- [x] Implement `WorldGrid` (`96×96` default) with layered terrain/elevation/moisture/owner/object/field_id arrays in `crates/sim`. The `112×112` scenario size remains a later config task.
+- [x] Implement `WorldGen` basic terrain generator (flat pond / rolling river, scattered trees and rocks, starting 16×16 farm + homestead + initial town plot) in `crates/sim`.
+- [x] Produce M1 starter terrain & cursor sprites procedurally (`simfarm3000/tools/gen_m1_sprites.py`): grass, dirt, plowed, water, roads, fence, overlays, cursors. These are functional placeholders; final art arrives in M3.
+- [x] Implement `Camera3d` + `OrthographicProjection` (`ScalingMode::FixedVertical`) with WASD/middle-drag pan, 4 zoom steps with smooth interpolation, and 90° snap rotation (`Q`/`E`).
+- [x] Implement screen-to-cell picking as the analytic inverse of the same orthographic iso basis (equivalent to ray-plane picking for this camera), tested across 4 zoom steps, 4 headings and 3 aspect ratios.
+- [x] Implement drag-to-build L-path preview (roads/fences/ditches) and rectangular preview (bulldoze, capped at 64×64) with preview-before-commit; commit happens only on mouse release via `SimCommand`.
+- [x] Implement `.sfarm` v1 read/write + `blake3` hash verification in `crates/io`; `sf3k-cli new/info/verify/unpack/pack`. Manual CLI round-trip produced byte-identical files (SHA256 match).
+- [x] **Exit Gate M1 (automated, Windows)**: `cargo test --workspace` 33 passed; `cargo check --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` clean; app launched with a window and no asset errors.
+- [ ] **Exit Gate M1 (manual QA)**: owner play session for pan/zoom/rotate, drag previews and commit; Linux launch and visual check. Not performed by this agent.
 
 ### M2 — Core Farming Simulation (Headless Complete)
 **Goal**: Full deterministic farming loop (calendar, weather, soil, irrigation, all 24 crops, land purchase, economy, bank, market/futures, town growth, annual evaluation) verified headlessly against OpenSimFarm oracle rules.

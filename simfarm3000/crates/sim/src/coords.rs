@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 pub const PLOT_SIZE: u32 = 8;
 pub const DEFAULT_MAP_SIZE: u32 = 96;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CellCoord {
     pub x: u32,
     pub y: u32,

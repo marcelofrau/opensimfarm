@@ -1,8 +1,94 @@
 version: 1
 tile_size_px: [128, 64]
 
-# M0 schema only. Entries arrive with the milestone art sets (M1/M3/M4).
-sprites: {}
+# Procedural M1 starter art. No files from extracted_assets/ are referenced.
+sprites:
+  terrain.grass_0:
+    path: "sprites/terrain/grass_0.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.grass_1:
+    path: "sprites/terrain/grass_1.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.grass_2:
+    path: "sprites/terrain/grass_2.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.grass_3:
+    path: "sprites/terrain/grass_3.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.dirt_0:
+    path: "sprites/terrain/dirt_0.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.dirt_1:
+    path: "sprites/terrain/dirt_1.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.dirt_2:
+    path: "sprites/terrain/dirt_2.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.plowed:
+    path: "sprites/terrain/plowed.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  terrain.water:
+    path: "sprites/terrain/water.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  road.paved:
+    path: "sprites/roads/paved.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  road.dirt:
+    path: "sprites/roads/dirt.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  fence.wood:
+    path: "sprites/props/fence_wood.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  overlay.tile_valid:
+    path: "sprites/overlays/tile_valid.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  overlay.tile_invalid:
+    path: "sprites/overlays/tile_invalid.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  overlay.tile_hover:
+    path: "sprites/overlays/tile_hover.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  cursor.selection:
+    path: "sprites/cursors/selection.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  cursor.hover:
+    path: "sprites/cursors/hover.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+
 audio:
   music: {}
   sfx: {}

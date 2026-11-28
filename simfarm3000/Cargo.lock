@@ -4998,6 +4998,7 @@ dependencies = [
  "bevy",
  "sf3k-audio",
  "sf3k-render",
+ "sf3k-sim",
  "sf3k-ui",
 ]
 
@@ -5006,6 +5007,7 @@ name = "sf3k-io"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "noyalib",
  "postcard",
  "serde",
  "sf3k-sim",
@@ -5016,6 +5018,8 @@ name = "sf3k-render"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "sf3k-assets-meta",
+ "sf3k-sim",
 ]
 
 [[package]]

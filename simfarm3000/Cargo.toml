@@ -16,6 +16,7 @@ glam = { version = "=0.33.2", features = ["serde"] }
 
 sf3k-sim = { path = "crates/sim" }
 sf3k-io = { path = "crates/io" }
+sf3k-assets-meta = { path = "crates/assets-meta" }
 sf3k-render = { path = "crates/render" }
 sf3k-ui = { path = "crates/ui" }
 sf3k-audio = { path = "crates/audio" }

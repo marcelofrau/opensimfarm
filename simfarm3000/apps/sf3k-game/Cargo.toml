@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 bevy.workspace = true
+sf3k-sim.workspace = true
 sf3k-render.workspace = true
 sf3k-ui.workspace = true
 sf3k-audio.workspace = true
