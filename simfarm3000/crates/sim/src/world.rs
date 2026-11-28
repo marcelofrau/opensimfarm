@@ -1,7 +1,9 @@
 use glam::UVec2;
 use serde::{Deserialize, Serialize};
 
-use crate::{CellCoord, DEFAULT_MAP_SIZE, FieldBounds, PlotCoord, Rng, WorldGrid};
+use crate::{
+    CellCoord, CellObject, DEFAULT_MAP_SIZE, FieldBounds, PlotCoord, Rng, TerrainKind, WorldGrid,
+};
 
 pub const CURRENT_FORMAT_VERSION: u32 = 1;
 pub const MAX_BULLDOZE_EXTENT: u32 = 64;
@@ -156,16 +158,33 @@ pub fn step(world: &mut WorldState, commands: &[SimCommand]) -> Vec<SimEvent> {
     let mut events = Vec::new();
     for command in commands {
         match command {
-            SimCommand::BuildPath { cells, .. } => {
+            SimCommand::BuildPath { tool, cells } => {
                 for cell in cells {
-                    if cell.in_bounds(world.width, world.height) {
-                        events.push(SimEvent::TileChanged { cell: *cell });
+                    if !cell.in_bounds(world.width, world.height) {
+                        continue;
                     }
+                    match tool {
+                        BuildTool::PavedRoad => world.grid.set_terrain(*cell, TerrainKind::PavedRoad),
+                        BuildTool::DirtRoad => world.grid.set_terrain(*cell, TerrainKind::DirtRoad),
+                        BuildTool::Fence | BuildTool::Gate => {
+                            let object = if *tool == BuildTool::Gate {
+                                CellObject::Gate
+                            } else {
+                                CellObject::Fence
+                            };
+                            world.grid.set_object(*cell, Some(object));
+                        }
+                        BuildTool::Ditch => world.grid.set_object(*cell, Some(CellObject::Ditch)),
+                    }
+                    events.push(SimEvent::TileChanged { cell: *cell });
                 }
             }
             SimCommand::Bulldoze { .. } => {
                 let preview = preview_command(world, command);
                 for cell in preview.valid_cells {
+                    world.grid.set_terrain(cell, TerrainKind::BareSoil);
+                    world.grid.set_object(cell, None);
+                    world.grid.set_field_id(cell, None);
                     events.push(SimEvent::TileChanged { cell });
                 }
             }
@@ -262,6 +281,28 @@ mod tests {
         assert_eq!(world.cash, 0);
         assert_eq!(events.len(), 2);
         assert_ne!(initial_hash, world.state_hash());
+    }
+
+    #[test]
+    fn build_path_commits_to_grid() {
+        let mut world = WorldState::new(5);
+        let cell = CellCoord::new(4, 4);
+        step(
+            &mut world,
+            &[SimCommand::BuildPath {
+                tool: BuildTool::PavedRoad,
+                cells: vec![cell],
+            }],
+        );
+        assert_eq!(world.grid.terrain(cell), TerrainKind::PavedRoad);
+        step(
+            &mut world,
+            &[SimCommand::BuildPath {
+                tool: BuildTool::Fence,
+                cells: vec![cell],
+            }],
+        );
+        assert_eq!(world.grid.object(cell), &Some(CellObject::Fence));
     }
 
     #[test]

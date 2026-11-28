@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use sf3k_sim::{CellCoord, SimEvent, TerrainKind};
+use sf3k_sim::{CellCoord, CellObject, SimEvent, TerrainKind, WorldGrid};
 
 use crate::{SimWorld, SimWorldChanged};
 
@@ -71,7 +71,7 @@ pub fn setup_tiles(
 
     let mut entities = BTreeMap::new();
     for cell in world.0.grid.cells() {
-        let key = material_key(world.0.grid.terrain(cell), cell);
+        let key = material_key(&world.0.grid, cell);
         let material = handles
             .get(&key)
             .or_else(|| handles.get("terrain.grass_0"))
@@ -108,15 +108,22 @@ pub fn sync_tiles(
         let Ok(mut material) = query.get_mut(*entity) else {
             continue;
         };
-        let key = material_key(world.0.grid.terrain(*cell), *cell);
+        let key = material_key(&world.0.grid, *cell);
         if let Some(handle) = materials.0.get(&key) {
             material.0 = handle.clone();
         }
     }
 }
 
-pub fn material_key(terrain: TerrainKind, cell: CellCoord) -> String {
-    match terrain {
+pub fn material_key(grid: &WorldGrid, cell: CellCoord) -> String {
+    match grid.object(cell) {
+        Some(CellObject::Fence | CellObject::Gate | CellObject::BrokenFence) => {
+            return "fence.wood".to_owned();
+        }
+        Some(CellObject::Ditch) => return "terrain.dirt_0".to_owned(),
+        _ => {}
+    }
+    match grid.terrain(cell) {
         TerrainKind::Grass => format!("terrain.grass_{}", (cell.x + cell.y) % 4),
         TerrainKind::BareSoil => "terrain.dirt_0".to_owned(),
         TerrainKind::PlowedSoil => "terrain.plowed".to_owned(),
@@ -157,8 +164,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terrain_maps_to_manifest_ids() {
-        assert_eq!(material_key(TerrainKind::Water, CellCoord::new(0, 0)), "terrain.water");
-        assert_eq!(material_key(TerrainKind::Grass, CellCoord::new(1, 1)), "terrain.grass_2");
+    fn terrain_and_objects_map_to_manifest_ids() {
+        let mut grid = WorldGrid::new(4, 4);
+        let cell = CellCoord::new(1, 1);
+        grid.set_terrain(cell, TerrainKind::Water);
+        assert_eq!(material_key(&grid, cell), "terrain.water");
+        grid.set_terrain(cell, TerrainKind::Grass);
+        assert_eq!(material_key(&grid, cell), "terrain.grass_2");
+        grid.set_object(cell, Some(CellObject::Fence));
+        assert_eq!(material_key(&grid, cell), "fence.wood");
     }
 }
