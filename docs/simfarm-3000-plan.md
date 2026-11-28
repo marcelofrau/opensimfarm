@@ -224,7 +224,7 @@ Every milestone ends with an explicit **Exit Gate** and owner review (`"sim"` / 
 - [x] Implement screen-to-cell picking as the analytic inverse of the same orthographic iso basis (equivalent to ray-plane picking for this camera), tested across 4 zoom steps, 4 headings and 3 aspect ratios.
 - [x] Implement drag-to-build L-path preview (roads/fences/ditches) and rectangular preview (bulldoze, capped at 64×64) with preview-before-commit; commit happens only on mouse release via `SimCommand`.
 - [x] Implement `.sfarm` v1 read/write + `blake3` hash verification in `crates/io`; `sf3k-cli new/info/verify/unpack/pack`. Manual CLI round-trip produced byte-identical files (SHA256 match).
-- [x] **Exit Gate M1 (automated, Windows)**: `cargo test --workspace` 33 passed; `cargo check --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` clean; app launched with a window and no asset errors.
+- [x] **Exit Gate M1 (automated, Windows)**: `cargo test --workspace` 34 passed; `cargo check --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` clean; app launched with a window and no asset errors.
 - [ ] **Exit Gate M1 (manual QA)**: owner play session for pan/zoom/rotate, drag previews and commit; Linux launch and visual check. Not performed by this agent.
 
 ### M2 — Core Farming Simulation (Headless Complete)
