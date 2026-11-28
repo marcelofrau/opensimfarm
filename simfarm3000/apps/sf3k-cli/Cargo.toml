@@ -1,0 +1,8 @@
+[package]
+name = "sf3k-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sf3k-sim.workspace = true
+sf3k-io.workspace = true

@@ -1,0 +1,8 @@
+[package]
+name = "sf3k-assets-meta"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+noyalib.workspace = true

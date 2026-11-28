@@ -1,0 +1,10 @@
+[package]
+name = "sf3k-sim"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+postcard.workspace = true
+blake3.workspace = true
+glam.workspace = true

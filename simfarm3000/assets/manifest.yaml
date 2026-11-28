@@ -1,0 +1,8 @@
+version: 1
+tile_size_px: [128, 64]
+
+# M0 schema only. Entries arrive with the milestone art sets (M1/M3/M4).
+sprites: {}
+audio:
+  music: {}
+  sfx: {}

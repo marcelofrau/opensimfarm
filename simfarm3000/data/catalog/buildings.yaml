@@ -1,0 +1,11 @@
+# M0 schema. Footprints and tiers land in M3/M4.
+version: 1
+entries:
+  - id: homestead
+    name: Homestead
+  - id: silo
+    name: Silo
+  - id: barn
+    name: Barn
+  - id: airport_hangar
+    name: Airport Hangar

@@ -1,0 +1,11 @@
+# M0 schema. Full 24-crop balance table lands in M2.
+version: 1
+entries:
+  - id: corn
+    name: Corn
+  - id: wheat
+    name: Wheat
+  - id: soybeans
+    name: Soybeans
+  - id: oranges
+    name: Oranges

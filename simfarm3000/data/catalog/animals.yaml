@@ -1,0 +1,11 @@
+# M0 schema. Age and need tables land in M4.
+version: 1
+entries:
+  - id: horse
+    name: Horse
+  - id: cow
+    name: Cow
+  - id: pig
+    name: Pig
+  - id: sheep
+    name: Sheep

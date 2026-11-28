@@ -1,0 +1,21 @@
+[workspace]
+members = ["crates/*", "apps/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+bevy = "=0.20.1"
+serde = { version = "1", features = ["derive"] }
+noyalib = "=0.0.64"
+postcard = { version = "1", features = ["alloc"] }
+blake3 = "1"
+glam = { version = "=0.33.2", features = ["serde"] }
+
+sf3k-sim = { path = "crates/sim" }
+sf3k-io = { path = "crates/io" }
+sf3k-render = { path = "crates/render" }
+sf3k-ui = { path = "crates/ui" }
+sf3k-audio = { path = "crates/audio" }

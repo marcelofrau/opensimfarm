@@ -1,0 +1,10 @@
+[package]
+name = "sf3k-game"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bevy.workspace = true
+sf3k-render.workspace = true
+sf3k-ui.workspace = true
+sf3k-audio.workspace = true

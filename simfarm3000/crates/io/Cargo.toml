@@ -1,0 +1,10 @@
+[package]
+name = "sf3k-io"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sf3k-sim.workspace = true
+serde.workspace = true
+postcard.workspace = true
+blake3.workspace = true

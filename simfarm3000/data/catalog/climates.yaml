@@ -1,0 +1,11 @@
+# M0 schema. 240-week weather tables land in M2.
+version: 1
+entries:
+  - id: temperate
+    name: Temperate / Heartland
+  - id: arid
+    name: Arid / Southwest
+  - id: northern
+    name: Northern / Cold
+  - id: humid
+    name: Humid / Coastal

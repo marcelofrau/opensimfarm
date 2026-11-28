@@ -1,0 +1,11 @@
+# M0 schema. Footprints, wear and prices land in M4.
+version: 1
+entries:
+  - id: tractor
+    name: Tractor
+  - id: plow
+    name: Plow
+  - id: harvester
+    name: Harvester
+  - id: crop_duster
+    name: Crop Duster

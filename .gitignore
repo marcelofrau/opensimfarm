@@ -2,6 +2,7 @@
 engine/build/
 engine/build-*/
 engine/tools/build-*/
+simfarm3000/target/
 
 # Generated analysis
 graphify-out/
