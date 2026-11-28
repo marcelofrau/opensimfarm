@@ -1,0 +1,15 @@
+{
+  "raw_size": 464,
+  "raw_hex": "845001c80003000100878000180090004669656c642049636f6e20496e64657820008c40003000020001001b028c40004000020001001d028c400058000200010077028c400068000200010079028c40008000020001005f028c40009000020001006102",
+  "strings": [
+    "Field Icon Index ",
+    "Type of crop planted in field",
+    "Low soil nutrients",
+    "Too much water in soil",
+    "Not enough water in soil",
+    "High soil toxicity",
+    "Too many weeds in field",
+    "High levels of pests in field",
+    "Crop infected with disease"
+  ]
+}

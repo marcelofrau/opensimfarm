@@ -7,7 +7,7 @@ namespace osf {
 namespace {
 constexpr uint8_t kSignature[4] = { 'O', 'S', 'F', 'M' };
 constexpr uint8_t kFormatVersion = 1;
-bool UsableMapSize(int n) { return n >= kOriginalMapSize && n <= 192 && n % 16 == 0; }
+bool UsableMapSize(int n) { return n >= kOriginalMapSize && n <= 384 && n % 16 == 0; }
 }
 
 size_t SaveBodySize(int n)

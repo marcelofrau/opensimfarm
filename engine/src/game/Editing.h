@@ -37,8 +37,14 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
 // Tile helpers shared with the simulation and the map view.
 int GroundTile(const GameState& s, int wetness, int cx, int cy);
 void ReshapeAround(GameState& s, int cx, int cy);
-// Options > AutoDoze: only rocks (535-538) and trees (131-146) are bulldozed, at 25 each
+// Options > AutoDoze: rocks, trees, roads, fences, ditches, valves and bridges are bulldozed, at 25 each
 bool AutoDozable(int id);
+// Clear every auto-dozable object in a rectangle at the bulldoze price (defined in Shop.cpp).
+// naturalOnly leaves roads, ditches, fences, valves and bridges alone (the field's outer margin).
+void AutoDoze(GameState& s, Simulation& sim, int x, int y, int w, int h, bool naturalOnly = false);
+// Preview quote: -1 when ApplyTool would refuse this cell (town, ownership too), otherwise its exact cost
+// (bridge/auto-doze included).
+int ToolCellCost(const GameState& s, Tool tool, int cx, int cy);
 // whether a new field can go with its top-left corner at (x, y); why = the reason when not
 bool FieldPositionOk(GameState& s, Simulation& sim, int x, int y, std::string& why);
 // The fence of a newly owned plot: along each side whose neighbouring plot is not yours, the edge cells

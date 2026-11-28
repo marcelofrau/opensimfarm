@@ -1,0 +1,9 @@
+{
+  "raw_size": 243,
+  "raw_hex": "8642009000180086230018007800845001c80003000100842001c8000d00200084f000c8000e001e008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f000506c6f777320617265207573656420746f207265616479",
+  "strings": [
+    "Machinery Information",
+    "Plows are used to ready a field for planting.  A tractor is required for pulling.  Plows cost $200 new and occupy one (1) space in a structure.",
+    "rooster.voc"
+  ]
+}

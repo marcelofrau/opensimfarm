@@ -3,6 +3,7 @@
 #pragma once
 #include "assets/Graphics.h"
 #include "assets/Picture.h"
+#include "ui/ModernFont.h"
 
 #include <SDL.h>
 
@@ -51,6 +52,7 @@ public:
     // the font of all the text (Options > Advanced): 0 the game's own, else a modern one (ui/ModernFont.h)
     void SetFont(int font);
     int Font() const { return _fontChoice; }
+    static int ActiveFont() { return s_activeFont; }
     // a line in a given font (the Font window shows each font's name in it)
     void TextInFont(int font, int x, int y, const std::string& s, int c);
     int Detail() const { return _detail; }
@@ -98,7 +100,9 @@ public:
     void DrawSprite(const std::string& file, int frame, const SDL_Rect& dstPixels); // a .spr frame in window pixels
     void DrawPixels(const std::vector<uint32_t>& argb, int w, int h, int x, int y, int dw, int dh); // e.g. the overview map
     uint32_t TileColour(int id) const { return id >= 0 && id < static_cast<int>(_tileColour.size()) ? _tileColour[id] : 0xFF000000; }
-    static int TextWidth(const std::string& s) { return static_cast<int>(s.size()) * 8; }
+    static int TextWidth(const std::string& s);
+    // advance of one character in the active font (ui/ModernFont.h), in interface units
+    static int CharWidth(unsigned char ch);
     // a text in [x, x + room): monospaced when it fits, else each letter as wide as its ink and one pixel apart, else
     // with no pixel between letters (a translation over a picture's label); align 0 left, 1 centre, 2 right
     // minGap 1: the letters keep a pixel between them however long the text (the status row: touching letters cannot
@@ -117,6 +121,7 @@ public:
 private:
     static uint8_t s_ink[256][2];
     static uint8_t s_capMark[256];
+    static int s_activeFont;
     void DrawCapitalMark(unsigned char ch, int x, int y);
     // one letter in the cell at (x, y), in font `font` (ui/ModernFont.h; 0 or one that cannot be made: the game's)
     void Glyph(unsigned char ch, int x, int y, int font);
@@ -143,7 +148,7 @@ private:
     int _detail = 1;
     int _scale = 1;
     SDL_Texture* _font = nullptr;   // 16x16 glyph grid, white with alpha
-    int _fontChoice = 1;                     // Options > Advanced (ui/ModernFont.h)
+    int _fontChoice = kDefaultFont;           // Options > Advanced (ui/ModernFont.h)
     int _fontAtlasDetail = 0;                // the pixels per unit the atlases below were made at
     std::vector<SDL_Texture*> _fontAtlases;  // per font, made when first needed
     uint8_t _tint[3] = { 0, 0, 0 };

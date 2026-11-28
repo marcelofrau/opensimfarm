@@ -1,0 +1,9 @@
+{
+  "raw_size": 244,
+  "raw_hex": "8642009000180086350018007800845001c80003000100842001c8000d001c0084f000c8000e001a008778006000b000537072617920496e666f726d6174696f6e008788007800f000506573746963696465206973207573656420746f206c6f77657220",
+  "strings": [
+    "Spray Information",
+    "Pesticide is used to lower the level of pests in fields.  Two sprayings will be sufficient.  Try not to spray too much or you will toxify the field.",
+    "rooster.voc"
+  ]
+}

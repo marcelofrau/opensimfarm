@@ -15,6 +15,7 @@
 #include "game/Shop.h"
 #include "ui/MapView.h"
 
+#include <cstdio>
 #include <algorithm>
 #include <set>
 #include <filesystem>
@@ -41,7 +42,7 @@ void GameUi::BuildMenus()
         { N_("Options"), 64, { { N_("Music"), "music" }, { N_("Sound Effects"), "sfx" }, { N_("AutoBuy"), "opt:opt_autobuy" }, { N_("AutoScroll"), "opt:opt_autoscroll" },
                            { N_("AutoDoze"), "opt:opt_autodoze" }, { N_("AutoGoto"), "opt:opt_autogoto" }, { N_("Messages"), "msgs" }, { N_("AutoLease"), "opt:menu_6" },
                            { N_("Advanced"), "win:22" } }, 64, 136, 112 },
-        { N_("Speed"), 144, { { N_("Ultra"), "speed:0" }, { N_("Fast"), "speed:1" }, { N_("Normal"), "speed:2" }, { N_("Slow"), "speed:3" }, { N_("Pause"), "speed:4" } }, 144, 64, 64 },
+        { N_("Speed"), 144, { { N_("Ludicrous"), "speed:0" }, { N_("Insane"), "speed:1" }, { N_("Ultra"), "speed:2" }, { N_("Fast"), "speed:3" }, { N_("Normal"), "speed:4" }, { N_("Slow"), "speed:5" }, { N_("Pause"), "speed:6" } }, 144, 64, 88 },
         { N_("Windows"), 208, { { N_("Buy"), "win:0" }, { N_("Sell"), "win:1" }, { N_("Evaluation"), "win:5" }, { N_("Map"), "win:3" }, { N_("Weather"), "win:4" },
                             { N_("Balance Sheet"), "win:9" }, { N_("Bank"), "win:10" }, { N_("Market Value"), "win:8" },
                             { N_("Farm Expert"), "win:6" } }, 208, 120, 116 }, // no Edit item: the farm view always shows its tools
@@ -75,10 +76,10 @@ void GameUi::BuildMenus()
     {
         Menu& m = _menus[i];
         m.x = x;
-        int widest = 0;
+        int widest = Gfx::TextWidth(m.title);
         for (const auto& it : m.items)
             widest = std::max(widest, Gfx::TextWidth(it.label));
-        m.boxW = std::max(m.boxW, widest + 16);
+        m.boxW = widest + 16;
         m.boxX = std::min(i == 0 ? 0 : x, 640 - m.boxW);
         x += Gfx::TextWidth(m.title) + gap;
     }
@@ -697,12 +698,15 @@ void GameUi::DrawHistory()
     _historyTop = std::clamp(_historyTop, 0, std::max(0, n - kHistoryRows));
     if (n == 0)
         _g.Text(b.x + 6, b.y + 4, Tr("No messages yet."), kBlack);
-    const int chars = std::max(0, (b.w - 12 - 96) / 8);
+    const int room = b.w - 108; // 6px left margin + 96px date column + 6px right margin
     for (int r = 0; r < kHistoryRows && _historyTop + r < n; ++r)
     {
         const auto& e = _history[static_cast<size_t>(n - 1 - _historyTop - r)];
         _g.Text(b.x + 6, b.y + 4 + 10 * r, e.first, kGrey);
-        _g.Text(b.x + 102, b.y + 4 + 10 * r, e.second.substr(0, static_cast<size_t>(chars)), kBlack);
+        std::string text = e.second;
+        while (!text.empty() && Gfx::TextWidth(text) > room)
+            text.pop_back();
+        _g.Text(b.x + 102, b.y + 4 + 10 * r, text, kBlack);
     }
 }
 
@@ -726,12 +730,12 @@ std::string GameUi::StatusText()
     {
         const ToolInfo& info = GetToolInfo(_tool);
         text = _tool == Tool::Plant ? TrF("Plant {0}  Seed: {1}", CropName(*_ctx.state, _toolParam & 15),
-                                          std::max(5, _ctx.state->MarketPrice(_toolParam & 15) >> 2))
+                                          PurchasePrice(*_ctx.state, std::max(5, _ctx.state->MarketPrice(_toolParam & 15) >> 2)))
                : _tool == Tool::Spray ? TrF("{0}: click a field", Tr(kSprayNames[_toolParam - 6]))
                : _tool == Tool::Examine ? std::string(Tr("Examine: click a field or an object"))
                : _tool == Tool::Move ? std::string(_moveKind ? Tr("Move: click the new place") : Tr("Move: choose a machine, a barrel or a stored thing"))
                : _tool == Tool::Place ? TrF("Place {0}  Price: {1}", ShopName(*_ctx.state, _toolParam), ShopPrice(*_ctx.state, _toolParam))
-               : info.cost ? TrF("{0}  Cost: {1}", Tr(info.name), info.cost)
+               : info.cost ? TrF("{0}  Cost: {1}", Tr(info.name), PurchasePrice(*_ctx.state, info.cost))
                            : TrF("{0}: not available yet", Tr(info.name));
     }
     return text;
@@ -744,8 +748,8 @@ void GameUi::DrawStatus()
     const std::string text = StatusText();
     const int tx = MapLeft() + 20; // right of the status row's arrow button
     // the game speed at the right end of the status row, in the small text (an engine addition, user finding Q23)
-    static const char* const kSpeedName[5] = { N_("Speed: Ultra"), N_("Speed: Fast"), N_("Speed: Normal"), N_("Speed: Slow"), N_("Paused") };
-    const std::string speed = Tr(kSpeedName[std::clamp(static_cast<int>(_ctx.sim->GetSpeed()), 0, 4)]);
+    static const char* const kSpeedName[7] = { N_("Speed: Ludicrous"), N_("Speed: Insane"), N_("Speed: Ultra"), N_("Speed: Fast"), N_("Speed: Normal"), N_("Speed: Slow"), N_("Paused") };
+    const std::string speed = Tr(kSpeedName[std::clamp(static_cast<int>(_ctx.sim->GetSpeed()), 0, 6)]);
     const int sx = _w - kScrollBar - 4 - Gfx::SmallTextWidth(speed);
     _g.SmallText(sx, kStatusY + 4, speed, kNavy);
     // a text too long for the row is drawn with tighter letters (always a pixel apart: touching letters cannot be
@@ -1436,12 +1440,13 @@ void GameUi::DrawTitleBar(int x, int y, int w, const std::string& title, bool ac
         _g.DrawTile(active ? 1 : 118, tx, y);
     _g.DrawTile(active ? 2 : 119, x + w - 16, y);
     _g.DrawTile(closeBox ? 0 : active ? 75 : 76, x, y); // without a close box: the plain left end
-    // centred in whole characters, rounding to the right: x + ceil((w / 8 - length) / 2) * 8
+    // centre by measured width: the proportional default font has no fixed 8px cell
     const std::string shown = Tr(title);
-    if (Gfx::TextWidth(shown) > w - 36)
+    const int titleW = Gfx::TextWidth(shown);
+    if (titleW > w - 36)
         _g.TextFit(x + 18, y + 4, w - 36, shown, kWhite, 1); // (a phone's narrow list: closer letters, clear of the ends)
     else
-        _g.Text(x + (w / 8 - static_cast<int>(shown.size()) + 1) / 2 * 8, y + 4, shown, kWhite);
+        _g.Text(x + (w - titleW) / 2, y + 4, shown, kWhite);
 }
 
 void GameUi::DrawWindow(Window& w)
@@ -2106,6 +2111,7 @@ void GameUi::Draw()
     _windows.erase(std::remove_if(_windows.begin(), _windows.end(), [](const auto& w) { return w->closed; }), _windows.end());
     DrawCursor();
     DrawPlantConfirm();
+    DrawDragPreview();
     if (_phone)
     {
         DrawPhoneBars();
@@ -2456,6 +2462,214 @@ void GameUi::DrawPlantConfirm()
     DrawPanelButton(PlantButton(0), Tr("PLANT"), ok);
     DrawPanelButton(PlantButton(1), Tr("CANCEL"), true);
     _g.SetScale(oldScale);
+}
+
+// ---------------------------------------------------------------- drag-to-build preview (SimCity 2000/3000 style)
+// OSF_DRAG_LOG=1 prints the drag state machine to stderr (field diagnosis of the mouse path).
+static bool DragLog()
+{
+    static const bool on = std::getenv("OSF_DRAG_LOG") != nullptr;
+    return on;
+}
+#define DRAGLOG(...) do { if (DragLog()) std::fprintf(stderr, "[DRAG] " __VA_ARGS__); } while (0)
+
+// L-shaped path along the dominant axis: a road drawn with a ruler, not a staircase. Ties run horizontally.
+std::vector<std::pair<int, int>> DragPath(int x0, int y0, int x1, int y1)
+{
+    std::vector<std::pair<int, int>> path;
+    const int dx = std::abs(x1 - x0), dy = std::abs(y1 - y0);
+    const int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    int x = x0, y = y0;
+    path.emplace_back(x, y);
+    if (dx >= dy)
+    {
+        while (x != x1) { x += sx; path.emplace_back(x, y); }
+        while (y != y1) { y += sy; path.emplace_back(x, y); }
+    }
+    else
+    {
+        while (y != y1) { y += sy; path.emplace_back(x, y); }
+        while (x != x1) { x += sx; path.emplace_back(x, y); }
+    }
+    return path;
+}
+
+std::vector<std::pair<int, int>> DragRectangle(int x0, int y0, int x1, int y1)
+{
+    const int lx = std::min(x0, x1), hx = std::max(x0, x1);
+    const int ly = std::min(y0, y1), hy = std::max(y0, y1);
+    std::vector<std::pair<int, int>> cells;
+    cells.reserve(static_cast<size_t>(hx - lx + 1) * static_cast<size_t>(hy - ly + 1));
+    for (int y = ly; y <= hy; ++y)
+        for (int x = lx; x <= hx; ++x)
+            cells.emplace_back(x, y);
+    return cells;
+}
+
+std::vector<std::pair<int, int>> GameUi::CalculateDragPath(int x0, int y0, int x1, int y1) const
+{
+    return _tool == Tool::Bulldoze ? DragRectangle(x0, y0, x1, y1) : DragPath(x0, y0, x1, y1);
+}
+
+void GameUi::RefreshDragPreview()
+{
+    _dragBlocked.clear();
+    _dragCost = 0;
+    if (!_ctx.state)
+        return;
+    int left = _ctx.state->cash;
+    std::vector<int> countedFields; // one bulldoze fee per field, not one per its 64 cells
+    for (const auto& [x, y] : _dragPreviewPath)
+    {
+        int quote = ToolCellCost(*_ctx.state, _tool, x, y);
+        if (_tool == Tool::Bulldoze && quote > 0 && _ctx.sim)
+        {
+            if (const int fi = _ctx.sim->FieldIndexAt(x, y))
+            {
+                if (std::find(countedFields.begin(), countedFields.end(), fi) != countedFields.end())
+                    quote = 0;
+                else
+                    countedFields.push_back(fi);
+            }
+        }
+        const bool blocked = quote < 0 || quote > left;
+        _dragBlocked.push_back(blocked);
+        if (!blocked)
+        {
+            left -= quote;
+            _dragCost += quote;
+        }
+    }
+}
+
+void GameUi::StartDragPreview(int cx, int cy)
+{
+    if (!_ctx.view || !_ctx.state || !_ctx.sim || !LineTool())
+        return;
+    // the original's press-time cell handler (valves, gates, a parked plane, town buildings) still owns the click
+    if (_tool != Tool::Bulldoze && MapPress(cx, cy))
+        return;
+    _dragPreview = true;
+    _dragMoved = false;
+    _dragStartX = _dragCurrentX = cx;
+    _dragStartY = _dragCurrentY = cy;
+    _dragPreviewPath = { { cx, cy } };
+    RefreshDragPreview();
+    DRAGLOG("start (%d,%d) tool=%d\n", cx, cy, static_cast<int>(_tool));
+}
+
+void GameUi::UpdateDragPreview(int cx, int cy)
+{
+    if (!_dragPreview || !_ctx.view || !_ctx.state)
+        return;
+    if (cx == _dragCurrentX && cy == _dragCurrentY)
+        return;
+    // a bulldoze rectangle is capped at 64x64 so a pointer flung across a 384x384 map cannot build a
+    // quarter-million-cell preview; other line tools keep their ruler path
+    if (_tool == Tool::Bulldoze)
+    {
+        const int n = _ctx.view->MapSize();
+        cx = std::clamp(cx, std::max(0, _dragStartX - 63), std::min(n - 1, _dragStartX + 63));
+        cy = std::clamp(cy, std::max(0, _dragStartY - 63), std::min(n - 1, _dragStartY + 63));
+    }
+    _dragCurrentX = cx;
+    _dragCurrentY = cy;
+    if (cx != _dragStartX || cy != _dragStartY)
+        _dragMoved = true;
+    _dragPreviewPath = CalculateDragPath(_dragStartX, _dragStartY, cx, cy);
+    RefreshDragPreview();
+    DRAGLOG("move (%d,%d) cells=%zu cost=%d\n", cx, cy, _dragPreviewPath.size(), _dragCost);
+}
+
+void GameUi::CommitDragPreview()
+{
+    if (!_dragPreview || !_ctx.view || !_ctx.state || !_ctx.sim)
+        return;
+    _dragPreview = false;
+    RefreshDragPreview(); // the live state, not a stale snapshot from the last mouse move
+    const size_t cells = _dragPreviewPath.size();
+    std::string message, sound;
+    int placed = 0;
+    for (size_t i = 0; i < cells; ++i)
+    {
+        if (_dragBlocked[i])
+            continue;
+        const auto& [x, y] = _dragPreviewPath[i];
+        const MapCell before = _ctx.state->world.At(x, y);
+        const EditResult r = ApplyTool(*_ctx.state, *_ctx.sim, _tool, x, y, _toolParam);
+        const MapCell& after = _ctx.state->world.At(x, y);
+        if (r.ok && (before.base != after.base || before.overlay != after.overlay))
+        {
+            ++placed;
+            if (TouchUi() && LineTool())
+                _buildTrail.push_back({ x, y });
+        }
+        if (!r.message.empty())
+            message = r.message;
+        if (!r.sound.empty())
+            sound = r.sound;
+    }
+    DRAGLOG("commit cells=%zu placed=%d cost=%d moved=%d\n", cells, placed, _dragCost, _dragMoved ? 1 : 0);
+    _dragPreviewPath.clear();
+    _dragBlocked.clear();
+    if (!message.empty())
+        ShowMessage(message);
+    else if (_dragMoved && placed > 0)
+        ShowMessage(std::to_string(placed) + " tiles built ($" + std::to_string(_dragCost) + ")");
+    if (!sound.empty() && onSound)
+        onSound(sound);
+}
+
+void GameUi::CancelDragPreview()
+{
+    DRAGLOG("cancel cells=%zu\n", _dragPreviewPath.size());
+    _dragPreview = false;
+    _dragMoved = false;
+    _dragPreviewPath.clear();
+    _dragBlocked.clear();
+}
+
+void GameUi::DrawDragPreview()
+{
+    if (!_dragPreview || _dragPreviewPath.empty() || !_ctx.view)
+        return;
+    const int scale = _g.Scale();
+    bool blockedAny = false;
+    SDL_Renderer* rd = _g.Renderer();
+    // translucent fill: the farm stays readable under the preview (same blend trick as the plane's spray cloud)
+    SDL_SetRenderDrawBlendMode(rd, SDL_BLENDMODE_BLEND);
+    for (size_t i = 0; i < _dragPreviewPath.size(); ++i)
+    {
+        const auto& [x, y] = _dragPreviewPath[i];
+        const SDL_Rect r = _ctx.view->CellRect(x, y, 1, 1);  // window pixels
+        const int ix = r.x / scale, iy = r.y / scale, iw = r.w / scale, ih = r.h / scale;
+        const bool blocked = i < _dragBlocked.size() && _dragBlocked[i];
+        blockedAny = blockedAny || blocked;
+        const auto& rgb = _g.Ui(blocked ? kRed : kBlue);
+        SDL_SetRenderDrawColor(rd, rgb[0], rgb[1], rgb[2], 105);
+        const SDL_Rect rr{ (ix + 1) * scale, (iy + 1) * scale, (iw - 2) * scale, (ih - 2) * scale };
+        SDL_RenderFillRect(rd, &rr);
+    }
+    SDL_SetRenderDrawBlendMode(rd, SDL_BLENDMODE_NONE);
+    for (size_t i = 0; i < _dragPreviewPath.size(); ++i)
+    {
+        const auto& [x, y] = _dragPreviewPath[i];
+        const SDL_Rect r = _ctx.view->CellRect(x, y, 1, 1);
+        const int ix = r.x / scale, iy = r.y / scale, iw = r.w / scale, ih = r.h / scale;
+        const bool blocked = i < _dragBlocked.size() && _dragBlocked[i];
+        _g.Frame(ix, iy, iw, ih, blocked ? kRed : kWhite);
+    }
+    // total cost of the cells that will be built, next to the last cell
+    const auto& [lx, ly] = _dragPreviewPath.back();
+    SDL_Rect last = _ctx.view->CellRect(lx, ly, 1, 1);
+    const int tx = last.x / scale + last.w / scale + 4;
+    const int ty = last.y / scale - 4;
+    const std::string label = "$" + std::to_string(_dragCost);
+    const int tw = Gfx::TextWidth(label) + 6;
+    const int px = std::clamp(tx - 2, 0, 640 - tw - 1);
+    const int py = std::clamp(ty - 1, 0, 480 - 12);
+    _g.Fill(px, py, tw, 11, kBlack);
+    _g.Text(px + 2, py, label, blockedAny ? kRed : kSky);
 }
 
 bool GameUi::PlantConfirmClick(int x, int y)
@@ -2854,17 +3068,32 @@ bool GameUi::HandleEventCore(const SDL_Event& e)
         }
         if (OverMap(x, y) && _tool != Tool::None)
         {
-            _painting = true;
-            if (TouchUi() && LineTool())
-                _buildTrail.clear(); // a new start: UNDO takes back from here on
-            UseTool(e.button.x, e.button.y, true);
             int cx, cy;
-            if (TouchUi() && LineTool() && _ctx.view && _ctx.view->CellAt(e.button.x, e.button.y, cx, cy))
+            bool onMap = _ctx.view && _ctx.view->CellAt(e.button.x, e.button.y, cx, cy);
+            if (TouchUi() && LineTool())
             {
-                // a touch screen's line tool: the arrows go on from here (BuildPanel)
-                _buildActive = true;
-                _buildX = cx;
-                _buildY = cy;
+                _painting = true;
+                _buildTrail.clear(); // a new start: UNDO takes back from here on
+                if (onMap)
+                {
+                    // a touch screen's line tool: the arrows go on from here (BuildPanel)
+                    _buildActive = true;
+                    _buildX = cx;
+                    _buildY = cy;
+                }
+                UseTool(e.button.x, e.button.y, true);
+            }
+            else if (LineTool() && onMap)
+            {
+                // Desktop: only anchor here. Nothing is built or charged until mouse-up, so a release
+                // on the same cell is still the original's one-tile click and a drag previews the whole line.
+                StartDragPreview(cx, cy);
+                // Note: _painting stays FALSE for desktop line tools - drag preview handles it
+            }
+            else
+            {
+                _painting = true;
+                UseTool(e.button.x, e.button.y, true);
             }
             return true;
         }
@@ -2922,6 +3151,8 @@ bool GameUi::HandleEventCore(const SDL_Event& e)
                 _moveKind = 0;
                 _painting = false;
             }
+            if (_dragPreview)
+                CancelDragPreview();
             return false; // the map view also sees the release (ends its drag)
         }
         if (e.button.button != SDL_BUTTON_LEFT)
@@ -2930,6 +3161,16 @@ bool GameUi::HandleEventCore(const SDL_Event& e)
         {
             _panelHeld = -1; // a panel arrow or the plant mark let go
             _plantDrag = false;
+            return true;
+        }
+        if (_dragPreview)
+        {
+            // Shift before release cancels the whole line (SimCity 3000 style): no cells, no charge.
+            if (SDL_GetModState() & KMOD_SHIFT)
+                CancelDragPreview();
+            else
+                CommitDragPreview();
+            _painting = false;
             return true;
         }
         if (_drag)
@@ -2983,6 +3224,15 @@ bool GameUi::HandleEventCore(const SDL_Event& e)
                 const int n = _ctx.view->MapSize();
                 _plantX = std::clamp(cx - _plantDragDX, 0, n - 1);
                 _plantY = std::clamp(cy - _plantDragDY, 0, n - 1);
+            }
+            return true;
+        }
+        if (_dragPreview && _ctx.view)
+        {
+            int cx, cy;
+            if (_ctx.view->CellAt(e.motion.x, e.motion.y, cx, cy))
+            {
+                UpdateDragPreview(cx, cy);
             }
             return true;
         }
@@ -3041,6 +3291,11 @@ bool GameUi::HandleEventCore(const SDL_Event& e)
             {
                 _openMenu = -1;
                 _popup = 0;
+                return true;
+            }
+            if (_dragPreview)
+            {
+                CancelDragPreview();
                 return true;
             }
             if (_tool != Tool::None)

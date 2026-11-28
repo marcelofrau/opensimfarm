@@ -1,0 +1,9 @@
+{
+  "raw_size": 228,
+  "raw_hex": "8642009000180086370018007800845001c80003000100842001c8000e001c008778006000b000537072617920496e666f726d6174696f6e008788007800f00046756e676963696465206973207573656420746f206375726520646973656173652d696e",
+  "strings": [
+    "Spray Information",
+    "Fungicide is used to cure disease-infected crops.  Two sprayings will be sufficient.  Try not to spray too much or you will toxify the field.",
+    "rooster.voc"
+  ]
+}

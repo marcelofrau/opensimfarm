@@ -84,8 +84,9 @@ std::string Flight::Buy()
             Wr8(_s.machines, B(index) + 0x33, hy);
             Wr16(_s.machines, B(index) + 0x22, 0xDD);
             _s.machineCount++;
-            _sim.Spend(kPlaneType, 6000);
-            _s.scalars["asset_machinery"] += 6000;
+            const int price = PurchasePrice(_s, 6000);
+            _sim.Spend(kPlaneType, price);
+            _s.scalars["asset_machinery"] += price;
             _s.SetCatalogOwn(8, _s.CatalogOwn(8) + 1);
             _s.scalars["airplanes"]++;
             _s.SetPlotType(col, row, type | (slot == 3 ? 0x20 : 0x40));

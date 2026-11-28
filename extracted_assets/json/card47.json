@@ -1,0 +1,9 @@
+{
+  "raw_size": 290,
+  "raw_hex": "86420090001800862d0018007800845001c80003000100842001c8000d00300084f000c8000e002e008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f00057696e646d696c6c732070756d70207761746572206672",
+  "strings": [
+    "Structure Information",
+    "Windmills pump water from underground wells.  Water is pumped from Windmills through irrigation ditches to your fields.  Winds must be at least 10 MPH to work the Windmill.  They cost $2000.",
+    "rooster.voc"
+  ]
+}

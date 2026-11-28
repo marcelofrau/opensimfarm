@@ -1,0 +1,9 @@
+{
+  "raw_size": 304,
+  "raw_hex": "8642009000180086240018007800845001c80003000100842001c8000d00210084f000c8000e001f008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f000506c616e7465727320617265207573656420666f722070",
+  "strings": [
+    "Machinery Information",
+    "Planters are used for planting seed in fields.  A tractor is required for pulling and seed is required for planting.  Planters cost $200 new and occupy one (1) space in a structure.  Seed costs will vary.",
+    "rooster.voc"
+  ]
+}

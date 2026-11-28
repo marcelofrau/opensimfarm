@@ -6,7 +6,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "engine/src/**", "engine/CMakeLists.txt", "engine/tools/build_web.sh", ".github/workflows/pages.yml"]
+    paths: ["site/**", "engine/src/**", "engine/lang/**", "engine/music/**", "engine/CMakeLists.txt", "engine/tools/build_web.sh", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

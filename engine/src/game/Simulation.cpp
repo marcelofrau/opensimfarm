@@ -147,7 +147,7 @@ Simulation::Simulation(GameState& state) : _s(state), _machines(std::make_unique
 void Simulation::SetSpeed(Speed s)
 {
     _speed = s;
-    static const int delays[] = { 64, 128, 256, 640, 0 };
+    static const int delays[] = { 16, 32, 64, 128, 256, 640, 0 };
     if (s != Speed::Paused)
     {
         _s.speedDelay = delays[static_cast<int>(s)];
@@ -1120,7 +1120,7 @@ bool Simulation::StartPlanting(Field& f, int crop, std::string& why)
         else
             TakeItem(bag, false);
     }
-    else if (!_s.scalars["opt_autobuy"] || !Spend(0xC0, seedPrice + 20))
+    else if (!_s.scalars["opt_autobuy"] || !Spend(0xC0, PurchasePrice(_s, seedPrice + 20)))
     {
         why = TrF("There is no {0} seed.", CropName(c));
         return false;
@@ -1199,7 +1199,7 @@ bool Simulation::StartSpray(Field& f, int job, std::string& why, bool checkIdle)
             have = true;
         }
     }
-    if (!have && !(_s.scalars["opt_autobuy"] && Spend(item, 275)))
+    if (!have && !(_s.scalars["opt_autobuy"] && Spend(item, PurchasePrice(_s, 275))))
     {
         why = Tr("Not enough chemicals for this job.");
         return false;
@@ -2198,15 +2198,15 @@ void Simulation::Answer(int id, bool yes)
     }
     if (!yes)
         return;
-    if (id == kBulldozeFieldEvent && _pendingBulldoze > 0 && Spend(-1, 25))
+    if (id == kBulldozeFieldEvent && _pendingBulldoze > 0 && Spend(-1, PurchasePrice(_s, 25)))
     {
         DeleteField(_pendingBulldoze);
         _pendingBulldoze = 0;
     }
     // YES pays the bet / the entry fee now; the entry word holds the payout flag
-    if (id == kRodeoEvent && _s.scalars["ev_kind"] == 1 && Spend(-1, 500, Tr("Rodeo entry")))
+    if (id == kRodeoEvent && _s.scalars["ev_kind"] == 1 && Spend(-1, PurchasePrice(_s, 500), Tr("Rodeo entry")))
         _s.scalars["ev_entry"] = 1000;
-    if (id == kFairEvent && _s.scalars["ev_kind"] == 2 && Spend(-1, 200, Tr("Fair entry")))
+    if (id == kFairEvent && _s.scalars["ev_kind"] == 2 && Spend(-1, PurchasePrice(_s, 200), Tr("Fair entry")))
         _s.scalars["ev_entry"] = 1;
 }
 
@@ -3320,7 +3320,7 @@ void Simulation::BulldozeCell(int x, int y)
                            id == 175 || id == 176 || (id >= 122 && id <= 125) || id == 172 || id == 173 || (id >= 535 && id <= 538);
     if (!clearable)
         return;
-    if (id >= 535 && id <= 538 && !Spend(500, 25))
+    if (id >= 535 && id <= 538 && !Spend(500, PurchasePrice(_s, 25)))
         return;
     Puff(x, y);
     c.base = static_cast<uint16_t>((c.base & 0xF800) | GroundTile(_s, _wetness, x, y));

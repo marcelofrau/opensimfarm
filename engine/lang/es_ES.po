@@ -1249,30 +1249,23 @@ msgid "AutoLease"
 msgstr "Alquiler auto"
 
 #: src/ui/GameUi.cpp
-msgid "Smart Driving"
-msgstr "Conducción inteligente"
-
-#: src/ui/GameUi.cpp
-msgid "Modern Sound"
-msgstr "Sonido moderno"
-
-#: src/ui/GameUi.cpp
-msgid "Modern Render"
-msgstr "Imagen moderna"
-
-#: src/ui/GameUi.cpp
-msgid "Sound Volume"
-msgstr "Volumen"
-
-#: src/ui/GameUi.cpp
-#: src/ui/StartScreen.cpp
-msgid "Language"
-msgstr "Idioma"
+msgid "Advanced"
+msgstr "Avanzado"
 
 #: src/ui/GameUi.cpp
 #: src/ui/Windows.cpp
 msgid "Speed"
 msgstr "Velocidad"
+
+#: src/ui/GameUi.cpp
+#: src/ui/PhoneUi.cpp
+msgid "Ludicrous"
+msgstr "Absurda"
+
+#: src/ui/GameUi.cpp
+#: src/ui/PhoneUi.cpp
+msgid "Insane"
+msgstr "Insana"
 
 #: src/ui/GameUi.cpp
 #: src/ui/PhoneUi.cpp
@@ -1530,6 +1523,14 @@ msgstr "{0}  Coste: {1}"
 #: src/ui/GameUi.cpp
 msgid "{0}: not available yet"
 msgstr "{0}: aún no disponible"
+
+#: src/ui/GameUi.cpp
+msgid "Speed: Ludicrous"
+msgstr "Velocidad: absurda"
+
+#: src/ui/GameUi.cpp
+msgid "Speed: Insane"
+msgstr "Velocidad: insana"
 
 #: src/ui/GameUi.cpp
 msgid "Speed: Ultra"
@@ -2113,12 +2114,9 @@ msgid "EDIT MAP"
 msgstr "EDITAR MAPA"
 
 #: src/ui/StartScreen.cpp
-msgid "MAP 144 x 144"
-msgstr "MAPA 144 x 144"
-
-#: src/ui/StartScreen.cpp
-msgid "MAP 96 x 96"
-msgstr "MAPA 96 x 96"
+#: src/ui/Windows.cpp
+msgid "Language"
+msgstr "Idioma"
 
 #: src/ui/StartScreen.cpp
 msgid ""
@@ -2179,6 +2177,14 @@ msgstr "¡JUGAR!"
 #: src/ui/StartScreen.cpp
 msgid "Tap a yellow box for a ready-made farm, or a place on land for a new one."
 msgstr "Toca un cuadro amarillo para una granja ya hecha, o un punto en tierra para una nueva."
+
+#: src/ui/StartScreen.cpp
+msgid "MAP 144 x 144"
+msgstr "MAPA 144 x 144"
+
+#: src/ui/StartScreen.cpp
+msgid "MAP 96 x 96"
+msgstr "MAPA 96 x 96"
 
 #: src/ui/StartScreen.cpp
 msgid "BACK"
@@ -2617,36 +2623,32 @@ msgid "Funds  {0}"
 msgstr "Fondos  {0}"
 
 #: src/ui/Windows.cpp
-msgid "SOUND"
-msgstr "SONIDO"
+msgid "ADVANCED"
+msgstr "AVANZADO"
 
 #: src/ui/Windows.cpp
 msgid "Effects"
 msgstr "Efectos"
 
 #: src/ui/Windows.cpp
-msgid "Modern sound"
+msgid "Modern Sound"
 msgstr "Sonido moderno"
 
 #: src/ui/Windows.cpp
-msgid "Cleaner effects in stereo,"
-msgstr "Efectos más limpios en estéreo,"
+msgid "Modern Render"
+msgstr "Imagen moderna"
 
 #: src/ui/Windows.cpp
-msgid "The sound as the original"
-msgstr "El sonido como lo toca"
+msgid "Smart Driving"
+msgstr "Conducción inteligente"
 
 #: src/ui/Windows.cpp
-msgid "new instruments for songs."
-msgstr "instrumentos nuevos."
+msgid "Font"
+msgstr "Fuente"
 
 #: src/ui/Windows.cpp
-msgid "plays it."
-msgstr "el original."
-
-#: src/ui/Windows.cpp
-msgid "LANGUAGE"
-msgstr "IDIOMA"
+msgid "Original"
+msgstr "Original"
 
 # Texts of the player's game files, by id
 
@@ -3486,30 +3488,3 @@ msgstr "Sobre el cultivo"
 
 msgid "card:25:0"
 msgstr "Sobre el cultivo"
-
-# No longer used by the game (kept for reference)
-
-#~ msgid "Tools"
-#~ msgstr "Herramientas"
-
-#~ msgid "Menu"
-#~ msgstr "Menú"
-
-#~ msgid "More"
-#~ msgstr "Más"
-
-#: src/ui/Windows.cpp
-msgid "Original"
-msgstr "Original"
-
-#: src/ui/GameUi.cpp
-msgid "Advanced"
-msgstr "Avanzado"
-
-#: src/ui/Windows.cpp
-msgid "ADVANCED"
-msgstr "AVANZADO"
-
-#: src/ui/Windows.cpp
-msgid "Font"
-msgstr "Fuente"

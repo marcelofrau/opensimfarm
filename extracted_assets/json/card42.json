@@ -1,0 +1,9 @@
+{
+  "raw_size": 209,
+  "raw_hex": "86420090001800862b0018007800845001c80003000100842001c8000d002b0084f000c8000e0029008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f000536d616c6c20536865647320617265207573656420746f",
+  "strings": [
+    "Structure Information",
+    "Small Sheds are used to store machinery and seed.  They have six (6) storage spaces.  Small Sheds cost $1200.",
+    "rooster.voc"
+  ]
+}

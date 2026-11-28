@@ -9,7 +9,7 @@ namespace osf {
 
 // The original's map is 96 x 96 cells. OpenSimFarm can also make larger worlds (an engine addition: 144 x 144, more
 // land to farm); the size travels with the map, and the land is always plots of 8 x 8 cells.
-constexpr int kOriginalMapSize = 96, kLargeMapSize = 144, kPlotCells = 8;
+constexpr int kOriginalMapSize = 96, kLargeMapSize = 144, kHugeMapSize = 384, kPlotCells = 8;
 
 // One map cell: base word (tile id in bits 0-10, flags above), overlay word, terrain byte.
 struct MapCell

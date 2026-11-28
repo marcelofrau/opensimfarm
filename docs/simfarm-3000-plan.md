@@ -23,8 +23,8 @@ Build a modern farm-management game with:
 - Reading or writing original SimFarm saves.
 - Browser, Android and touch input.
 - Variable-size fields (the 8x8 cell coupling stays until M5).
-- Committing original game art to this repository. The project never ships
-  game assets; art is exported from the player's own files or newly drawn.
+- Shipping original game art with the game. Extracted reference art is kept
+  in this repository for development only (see section 7).
 
 ## 2. Why a new engine instead of extending the current one
 
@@ -37,9 +37,10 @@ Facts from the current tree:
 - `engine/src/assets/`, `engine/src/game/Simulation.cpp` (3,185 lines) and
   `engine/src/ui/GameUi.cpp` (3,230 lines) hold years of reverse-engineered
   behaviour tied to those byte layouts.
-- The fork currently has 25+ uncommitted modified files (touch UI, phone layout,
-  drag-to-build preview, fonts, asset converters). A rewrite must not silently
-  discard that work.
+- The fork has 28 modified tracked files (touch UI, phone layout,
+  drag-to-build preview, fonts, asset converters). They are committed to
+  `main` alongside this plan so a reviewer sees the working state. A rewrite
+  must not silently discard that work.
 
 Porting this to Rust is not a translation. It is re-engineering the rules while
 dropping the compatibility layer that made the rules possible. The valuable
@@ -185,7 +186,10 @@ art. The first visual phase will:
 3. Keep sprite IDs in a manifest so art can be replaced by drawn isometric
    tiles, and later by meshes, without changing simulation code.
 
-Do not commit `extracted_assets/` — it is derived from the player's files.
+`extracted_assets/` is committed as reference art on `main`: 498 files, about
+7 MB, containing exported PNGs, extracted archive members, the manifest and
+four generated portraits in `png_remaster/`. It is derived from a player's own
+SimFarm files and must not be shipped as game content. See section 12.
 
 ## 8. Milestones
 
@@ -235,3 +239,30 @@ before adding simulation depth.
   but not prototyped.
 - Art production cost is unverified; placeholder tiles may be poor enough to
   hide interaction bugs during M3.
+
+## 12. Repository handoff (2026-11-28)
+
+Committed and pushed to `origin/main`:
+
+- `docs/simfarm-3000-plan.md` — this plan (first commit `2a73eca`).
+- The 28 modified tracked files from the fork: engine sources, translations,
+  build files, docs and scripts.
+- Untracked source and tooling: `AGENTS.md`, `build.ps1`, the PowerShell and
+  Python helpers in `engine/tools/`, and the IBM Plex Sans Condensed font with
+  its `OFL.txt`.
+- `extracted_assets/` — 498 files, about 7 MB, reference art and extracted
+  archive members.
+
+Not committed: `engine/build-mingw/`, `engine/build-test/`,
+`engine/tools/build-mingw/` (about 35 MB of build output) and `graphify-out/`
+(about 16 MB of generated analysis). A `.gitignore` keeps them out of future
+commits.
+
+Licensing note: `extracted_assets/` contains data extracted from a player's own
+copy of SimFarm. It is committed as a development reference so another agent
+can review and prototype. That is not a licence to redistribute the original
+game's art or sounds as part of a released product. Production art must be
+newly drawn or licensed.
+
+Reviewer handoff: sections 3, 4, 6 and 8 are the contract for M0. The five open
+questions in section 10 need answers before implementation starts.

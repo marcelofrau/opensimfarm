@@ -1,0 +1,7 @@
+# Build output
+engine/build/
+engine/build-*/
+engine/tools/build-*/
+
+# Generated analysis
+graphify-out/

@@ -1,0 +1,9 @@
+{
+  "raw_size": 323,
+  "raw_hex": "8642009000180086250018007800845001c80003000100842001c8000d00220084f000c8000e0020008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f000537072617965727320617265207573656420746f207370",
+  "strings": [
+    "Machinery Information",
+    "Sprayers are used to spray fertilizer, pesticide, herbicide and fungicide on fields.  A tractor is required for pulling and chemicals are needed for spraying.  Sprayers cost $200 new and occupy one (1) space in a structure.",
+    "rooster.voc"
+  ]
+}

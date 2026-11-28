@@ -323,6 +323,14 @@ private:
     int _plantDragDX = 0, _plantDragDY = 0;
     bool _buildActive = false;         // a line tool's arrows (BuildPanel) going on from (_buildX, _buildY)
     int _buildX = 0, _buildY = 0;
+    // Drag-to-build preview (SimCity 2000/3000 style): hold left button to draw a line, release to commit
+    bool _dragPreview = false;
+    bool _dragMoved = false;           // pointer left the start cell: commit the whole path, not just one tile
+    int _dragStartX = 0, _dragStartY = 0;
+    int _dragCurrentX = 0, _dragCurrentY = 0;
+    std::vector<std::pair<int, int>> _dragPreviewPath;
+    std::vector<bool> _dragBlocked;    // parallel to the path: true where the tool would refuse the cell
+    int _dragCost = 0;                 // exact cost of the affordable cells on the path
     int _panelHeld = -1;               // the held arrow (2..5) of the plant or build panel
     uint32_t _panelNext = 0;
     bool LineTool() const;
@@ -346,6 +354,14 @@ private:
     void PanelRepeat();
     void DrawPlantConfirm();
     bool PlantConfirmClick(int x, int y); // interface units
+    // Drag-to-build preview (SimCity 2000/3000 style)
+    void StartDragPreview(int cx, int cy);
+    void UpdateDragPreview(int cx, int cy);
+    void CommitDragPreview();
+    void CancelDragPreview();
+    void RefreshDragPreview();        // recompute path validity and cost after a move
+    std::vector<std::pair<int, int>> CalculateDragPath(int x0, int y0, int x1, int y1) const;
+    void DrawDragPreview();
     Tool _tool = Tool::Examine;
     Uint32 _autoNext = 0;  // the next AutoScroll step
     // the pointer left the window through an edge (-1 none; 0 left, 1 right, 2 top, 3 bottom bits): the original's
@@ -413,5 +429,10 @@ private:
     void DrawHistory();
     int _cascade = 0;
 };
+
+// L-shaped grid path used by the drag-to-build preview. Exposed for the headless path test.
+std::vector<std::pair<int, int>> DragPath(int x0, int y0, int x1, int y1);
+// Filled rectangle between two corners, for the bulldoze drag.
+std::vector<std::pair<int, int>> DragRectangle(int x0, int y0, int x1, int y1);
 
 } // namespace osf

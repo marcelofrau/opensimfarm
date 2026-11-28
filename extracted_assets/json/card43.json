@@ -1,0 +1,9 @@
+{
+  "raw_size": 210,
+  "raw_hex": "86420090001800862b0018007800845001c80003000100842001c8000d002c0084f000c8000e002a008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f0004c6172676520536865647320617265207573656420746f",
+  "strings": [
+    "Structure Information",
+    "Large Sheds are used to store machinery and seed.  They have nine (9) storage spaces.  Large Sheds cost $1440.",
+    "rooster.voc"
+  ]
+}

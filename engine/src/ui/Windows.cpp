@@ -58,12 +58,12 @@ public:
         for (const SaleItem& it : SaleList(*ctx.state, *ctx.sim, 2))
             herd += it.value;
         ctx.state->scalars["asset_livestock"] = herd;
-        // every figure is printed into a box of 7 or 8 characters filled with its row's colour (light grey and white
-        // stripes, grey for the totals), in black; the box over "TOTAL EXPENSES" hides its last letter
-        // (width: the printed width, %7ld or %8ld; the estimated tax prints 7 characters into an 8-character box)
-        auto field = [&](int x, int y, int len, int bg, int64_t value, int width = 0) {
-            g.Fill(x, y, 8 * len, 8, bg);
-            g.TextRight(x + 8 * (width ? width : len), y, Num(value), kBlack);
+        // figures sit in 7- or 8-cell boxes filled with the row's colour (light grey/white stripes, grey totals),
+        // in black; with the proportional font the number is right-aligned to the measured box edge
+        auto field = [&](int x, int y, int len, int bg, int64_t value) {
+            const int boxW = 8 * len;
+            g.Fill(x, y, boxW, 8, bg);
+            g.TextRight(x + boxW, y, Num(value), kBlack);
         };
         auto stripe = [](int row) { return row % 2 ? kWhite : kLightGrey; };
         const int64_t assets[5] = { s.cash, v("asset_machinery"), land, v("asset_futures"), herd };
@@ -97,7 +97,7 @@ public:
         }
         field(312, 152, 8, kGrey, totalExp);
         field(312, 168, 8, kGrey, totalRev - totalExp);
-        field(192, 184, 8, kLightGrey, sim.EstimatedTax(), 7);
+        field(192, 184, 8, kLightGrey, sim.EstimatedTax());
         field(192, 192, 7, kWhite, sim.LoanPayment());
     }
 };
@@ -483,6 +483,7 @@ public:
             _mapc = ctx.mega->Read("far_mapc.mbm");
         // a larger world (an engine addition) is drawn the same way at two pixels a cell, then scaled into the box
         const int N = s.world.size, D = 2 * N, P = s.Plots();
+        _boxSize = std::min(200, std::max(192, D));
         std::vector<int> tile(static_cast<size_t>(N) * N);
         for (int x = 0; x < N; ++x)
             for (int y = 0; y < N; ++y)
@@ -530,21 +531,22 @@ public:
                     }
                 }
             }
-        // a larger world's picture is scaled into the 192 x 192 box here, before the lines below, so that they stay whole
-        if (D != 192)
+        // map box size: scale to fit window, max 200 for large maps
+        _boxSize = std::min(200, std::max(192, D));
+        if (D != _boxSize)
         {
-            std::vector<uint8_t> box(192 * 192);
-            for (int y = 0; y < 192; ++y)
-                for (int x = 0; x < 192; ++x)
-                    box[static_cast<size_t>(y) * 192 + x] = ix[static_cast<size_t>(y * D / 192) * D + x * D / 192];
+            std::vector<uint8_t> box(static_cast<size_t>(_boxSize) * _boxSize);
+            for (int y = 0; y < _boxSize; ++y)
+                for (int x = 0; x < _boxSize; ++x)
+                    box[static_cast<size_t>(y) * _boxSize + x] = ix[static_cast<size_t>(y * D / _boxSize) * D + x * D / _boxSize];
             ix.swap(box);
         }
-        auto sc = [&](int v) { return v * 192 / D; }; // map pixels (two a cell) to box pixels
+        auto sc = [&](int v) { return v * _boxSize / D; }; // map pixels (two a cell) to box pixels
         // the original draws the chosen plot and the view frame in XOR mode with colour 15 (palette index ^ 15):
         // horizontal lines stop before their end x, vertical lines include their end y
         auto xorPixel = [&](int x, int y) {
-            if (x >= 0 && y >= 0 && x < 192 && y < 192)
-                ix[static_cast<size_t>(y) * 192 + x] ^= 15;
+            if (x >= 0 && y >= 0 && x < _boxSize && y < _boxSize)
+                ix[static_cast<size_t>(y) * _boxSize + x] ^= 15;
         };
         auto xorH = [&](int x1, int x2, int y) { for (int x = x1; x < x2; ++x) xorPixel(x, y); };
         auto xorV = [&](int x, int y1, int y2) { for (int y = y1; y <= y2; ++y) xorPixel(x, y); };
@@ -571,10 +573,10 @@ public:
             viewRow = std::clamp(static_cast<int>(vy + vh / 2) / 8, 0, P - 1);
         }
         const Palette& pal = g.Pal();
-        std::vector<uint32_t> px(192 * 192);
+        std::vector<uint32_t> px(static_cast<size_t>(_boxSize) * _boxSize);
         for (size_t i = 0; i < px.size(); ++i)
-            px[i] = 0xFF000000u | (pal[ix[i]][0] << 16) | (pal[ix[i]][1] << 8) | pal[ix[i]][2];
-        g.DrawPixels(px, 192, 192, 72, 0, 192, 192);
+            px[i] = 0xFF000000u | (pal[ix[i]][0] << 16) | (pal[ix[i]][1] << 8) | (pal[ix[i]][2]);
+        g.DrawPixels(px, _boxSize, _boxSize, 72, 0, _boxSize, _boxSize);
 
         // property mode: the plot grid in yellow, twelve lines each way from the map's top-left corner, over the
         // XOR drawing
@@ -582,8 +584,8 @@ public:
         {
             for (int k = 0; k < P; ++k)
             {
-                g.Fill(72 + 192 * k / P, 0, 1, 192, kYellow);
-                g.Fill(72, 192 * k / P, 192, 1, kYellow);
+                g.Fill(72 + _boxSize * k / P, 0, 1, _boxSize, kYellow);
+                g.Fill(72, _boxSize * k / P, _boxSize, 1, kYellow);
             }
         }
         // letters over the map, in the game's font: T the town plot, H the farmhouse (the saved position words),
@@ -591,7 +593,7 @@ public:
         auto letter = [&](const char* c, int mx, int my) {
             mx = sc(mx);
             my = sc(my);
-            if (mx >= 0 && my >= 0 && mx < 192 && my < 192)
+            if (mx >= 0 && my >= 0 && mx < _boxSize && my < _boxSize)
                 g.Text(72 + mx, my, c, kBlack);
         };
         letter("T", static_cast<int>(ctx.sim->Scalar("homestead_x")) * 16 + 8, static_cast<int>(ctx.sim->Scalar("homestead_y")) * 16 + 8);
@@ -701,10 +703,10 @@ public:
             ctx.sound = ok ? "plopitem.voc" : "uhoh.voc";
             return;
         }
-        if (Rect{ 72, 0, 192, 192 }.Contains(x, y))
+        if (Rect{ 72, 0, _boxSize, _boxSize }.Contains(x, y))
         {
             // to the map's two pixels a cell (the same on the original's map; a larger world is scaled into the box)
-            const int D = 2 * ctx.state->world.size, mx = (x - 72) * D / 192, my = y * D / 192;
+            const int D = 2 * ctx.state->world.size, mx = (x - 72) * D / _boxSize, my = y * D / _boxSize;
             if (_mode == kProperty)
             {
                 _plotC = mx / 16;
@@ -739,6 +741,7 @@ private:
     static inline int _plotC = -1, _plotR = -1;
     bool _toggled[8] = {};        // a mode button once pressed
     std::vector<uint8_t> _mapc;   // far_mapc.mbm
+    int _boxSize = 192;           // map box size in pixels (192 for original, up to 200 for large maps)
 };
 
 // The game's plain rectangle fill writes whole video bytes: both edges fall back to the 8-pixel column

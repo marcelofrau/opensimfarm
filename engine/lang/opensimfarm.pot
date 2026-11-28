@@ -1229,6 +1229,16 @@ msgstr ""
 
 #: src/ui/GameUi.cpp
 #: src/ui/PhoneUi.cpp
+msgid "Ludicrous"
+msgstr ""
+
+#: src/ui/GameUi.cpp
+#: src/ui/PhoneUi.cpp
+msgid "Insane"
+msgstr ""
+
+#: src/ui/GameUi.cpp
+#: src/ui/PhoneUi.cpp
 msgid "Ultra"
 msgstr ""
 
@@ -1482,6 +1492,14 @@ msgstr ""
 
 #: src/ui/GameUi.cpp
 msgid "{0}: not available yet"
+msgstr ""
+
+#: src/ui/GameUi.cpp
+msgid "Speed: Ludicrous"
+msgstr ""
+
+#: src/ui/GameUi.cpp
+msgid "Speed: Insane"
 msgstr ""
 
 #: src/ui/GameUi.cpp
@@ -2055,14 +2073,6 @@ msgid "EDIT MAP"
 msgstr ""
 
 #: src/ui/StartScreen.cpp
-msgid "MAP 144 x 144"
-msgstr ""
-
-#: src/ui/StartScreen.cpp
-msgid "MAP 96 x 96"
-msgstr ""
-
-#: src/ui/StartScreen.cpp
 #: src/ui/Windows.cpp
 msgid "Language"
 msgstr ""
@@ -2123,6 +2133,14 @@ msgstr ""
 
 #: src/ui/StartScreen.cpp
 msgid "Tap a yellow box for a ready-made farm, or a place on land for a new one."
+msgstr ""
+
+#: src/ui/StartScreen.cpp
+msgid "MAP 144 x 144"
+msgstr ""
+
+#: src/ui/StartScreen.cpp
+msgid "MAP 96 x 96"
 msgstr ""
 
 #: src/ui/StartScreen.cpp

@@ -133,7 +133,7 @@ bool GenerateTerrain(const Megadata& mega, const GameState& tmpl, const WorldOpt
     // each pass fills the cells off the coarser lattice with the mean of its aligned neighbours plus a random step,
     // clamped to 1..15, as ground base + value. Reads past the last column fall into the cleared overlay layer.
     // a larger world (an engine addition) runs the same passes over its own size
-    const int N = opt.mapSize == kLargeMapSize ? kLargeMapSize : kOriginalMapSize, P = N / kPlotCells;
+    const int N = opt.mapSize == kLargeMapSize ? kLargeMapSize : (opt.mapSize == kHugeMapSize ? kHugeMapSize : kOriginalMapSize), P = N / kPlotCells;
     s.ResizeMap(N);
     std::vector<uint16_t> words(static_cast<size_t>(N) * N * 2, 0);
     auto H = [&](int a, int b) {
@@ -262,7 +262,14 @@ bool GenerateTerrain(const Megadata& mega, const GameState& tmpl, const WorldOpt
         case 2: tc = (g.Shift() & 7) + 2 + M; tr = E - (g.Shift() & 3); fc = (g.Shift() & 7) + 2 + M; fr = (g.Shift() & 3) + M; break;
         default: tc = 0; tr = (g.Shift() & 7) + 2 + M; fc = (g.Shift() & 3) + 6 + M; fr = (g.Shift() & 7) + 2 + M; break;
         }
-        if (plotDry(fc, fr) && plotDry(tc, tr) && plotDry(fc + 1, fr) && plotDry(fc, fr + 1) && plotDry(fc + 1, fr + 1))
+        if (plotDry(fc, fr) && plotDry(tc, tr) &&
+            plotDry(fc + 1, fr) && plotDry(fc, fr + 1) &&
+            plotDry(fc + 2, fr) && plotDry(fc, fr + 2) &&
+            plotDry(fc + 3, fr) && plotDry(fc, fr + 3) &&
+            plotDry(fc + 1, fr + 1) && plotDry(fc + 2, fr + 1) && plotDry(fc + 1, fr + 2) &&
+            plotDry(fc + 2, fr + 2) && plotDry(fc + 3, fr + 1) && plotDry(fc + 1, fr + 3) &&
+            plotDry(fc + 3, fr + 2) && plotDry(fc + 2, fr + 3) &&
+            plotDry(fc + 3, fr + 3))
             break;
     }
     sites = WorldSites{ tc, tr, fc, fr };
@@ -289,16 +296,16 @@ void FinishWorld(const std::string& gameDir, const Megadata& mega, GameState& s,
     PlaceTownPlotCells(s, layout, tc, tr, 0);
     s.SetPlotOwner(tc, tr, 2);
     s.SetPlotType(tc, tr, 0xA0);
-    // the farm is 3 x 3 plots: owned, every cell marked as your land (overlay flag 0x800), then each
+    // the farm is 4 x 4 plots: owned, every cell marked as your land (overlay flag 0x800), then each
     // plot fenced on its open sides (column by column), then the homestead picture of the poorest tier
-    for (int c = fc; c < fc + 3; ++c)
-        for (int r = fr; r < fr + 3; ++r)
+    for (int c = fc; c < fc + 4; ++c)
+        for (int r = fr; r < fr + 4; ++r)
             s.SetPlotOwner(c, r, 1);
-    for (int x = fc * 8; x < fc * 8 + 24; ++x)
-        for (int y = fr * 8; y < fr * 8 + 24; ++y)
+    for (int x = fc * 8; x < fc * 8 + 32; ++x)
+        for (int y = fr * 8; y < fr * 8 + 32; ++y)
             s.world.At(x, y).overlay |= 0x800;
-    for (int c = fc; c < fc + 3; ++c)
-        for (int r = fr; r < fr + 3; ++r)
+    for (int c = fc; c < fc + 4; ++c)
+        for (int r = fr; r < fr + 4; ++r)
             FencePlot(s, c, r);
     DrawHomestead(s, fc * 8, fr * 8, 0);
 
@@ -358,7 +365,7 @@ void FinishWorld(const std::string& gameDir, const Megadata& mega, GameState& s,
     s.scalars["view_y"] = fr * 8;
     s.scalars["opt_autobuy"] = 1;
     s.scalars["opt_autoscroll"] = 1;
-    s.scalars["opt_autodoze"] = 0;
+    s.scalars["opt_autodoze"] = 1;
     // a new world starts in week 1 of April of the computer's year, on today's weekday
     const std::time_t now = std::time(nullptr);
     const std::tm* lt = std::localtime(&now);

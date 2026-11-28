@@ -1,0 +1,9 @@
+{
+  "raw_size": 194,
+  "raw_hex": "86420090001800862a0018007800845001c80003000100842001c8000d0029008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f000536d616c6c2053696c6f7320617265207573656420746f2073746f7265206861",
+  "strings": [
+    "Structure Information",
+    "Small Silos are used to store harvests.  They can store one (1) harvested crop.  Small Silos cost $800.",
+    "rooster.voc"
+  ]
+}

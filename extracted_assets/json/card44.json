@@ -1,0 +1,9 @@
+{
+  "raw_size": 313,
+  "raw_hex": "86420090001800862c0018007800845001c80003000100842001c8000d002d0084f000c8000e002b008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f000536d616c6c204261726e7320617265207573656420746f",
+  "strings": [
+    "Structure Information",
+    "Small Barns are used to store sprays, seed and livestock.  Barns protect livestock well.  Livestock will not eat or drink as much if they are in a barn.  Small Barns have nine (9) storage spaces.  They cost $2250.",
+    "rooster.voc"
+  ]
+}

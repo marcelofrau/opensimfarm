@@ -1,0 +1,9 @@
+{
+  "raw_size": 222,
+  "raw_hex": "8642009000180086220018007800845001c80003000100842001c8000d001f008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f00054726163746f727320617265207573656420666f722070756c6c696e6720706c",
+  "strings": [
+    "Machinery Information",
+    "Tractors are used for pulling plows, planters, sprayers, and trailers.  They cost $400 new and occupy one (1) space in a structure.",
+    "rooster.voc"
+  ]
+}

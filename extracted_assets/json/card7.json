@@ -1,0 +1,9 @@
+{
+  "raw_size": 191,
+  "raw_hex": "86420090001800861b0018007800845001c80003000100842001c8000d00080084f000c8000e0006008768006000b0004c69766573746f636b20496e666f726d6174696f6e008788007800f00053686565707e4c6966653a2031302059656172737e4561",
+  "strings": [
+    "Livestock Information",
+    "Sheep~Life: 10 Years~Eats: 1/16 Bales of Feed Each Month~Mates: 3 Months~Gestates: 6 Months",
+    "rooster.voc"
+  ]
+}

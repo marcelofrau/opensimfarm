@@ -1,0 +1,9 @@
+{
+  "raw_size": 285,
+  "raw_hex": "8642009000180086340018007800845001c80003000100842001c8000d001b008778006000b000537072617920496e666f726d6174696f6e008788007800f00046657274696c697a6572206973207573656420746f20726169736520746865206c657665",
+  "strings": [
+    "Spray Information",
+    "Fertilizer is used to raise the level of nutrients in fields.  Although the fertilizer in SimFarm is natural and won't raise toxicity levels, crop rotation is an alternate method to raise nutrients.",
+    "rooster.voc"
+  ]
+}

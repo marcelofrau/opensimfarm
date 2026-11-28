@@ -41,20 +41,6 @@ bool Buildable(int id, bool autodoze)
     return autodoze && (AutoDozable(id) || (id >= 150 && id <= 171) || (id >= 177 && id <= 187) || (id >= 87 && id <= 108) ||
                         (id >= 122 && id <= 125));
 }
-// placing with AutoDoze: every footprint cell is put through the bulldozer (rocks and trees only, 25 each)
-void AutoDoze(GameState& s, Simulation& sim, int x, int y, int w, int h)
-{
-    if (!s.scalars["opt_autodoze"])
-        return;
-    for (int cx = x; cx < x + w && cx < s.world.size; ++cx)
-        for (int cy = y; cy < y + h && cy < s.world.size; ++cy)
-            if (AutoDozable(s.world.At(cx, cy).BaseTile()) && s.cash >= 25 && sim.Spend(-1, 25))
-            {
-                MapCell& c = s.world.At(cx, cy);
-                c.base = static_cast<uint16_t>((c.base & 0xF800) | GroundTile(s, sim.SoilWetness(), cx, cy));
-                ReshapeAround(s, cx, cy);
-            }
-}
 constexpr int kMachinePicture[9] = { 34, 35, 36, 37, 38, 39, 40, 40, 41 };
 constexpr int kBuildingPicture[9] = { 42, 42, 43, 43, 44, 44, 51, 45, 50 };
 constexpr int kAnimalRecord[4] = { 45, 46, 47, 48 };   // horse, cow, pig, sheep
@@ -79,6 +65,28 @@ int CropPicture(const std::string& file, int slot)
 }
 } // namespace
 
+// placing with AutoDoze: every footprint cell is put through the bulldozer (rocks, trees, roads, fences, ditches, valves, bridges; 25 each)
+void AutoDoze(GameState& s, Simulation& sim, int x, int y, int w, int h, bool naturalOnly)
+{
+    if (!s.scalars["opt_autodoze"])
+        return;
+    // a field's outer margin may hold roads, ditches and fences; only rocks and trees block there
+    auto natural = [](int id) { return (id >= 535 && id <= 538) || (id >= 131 && id <= 146); };
+    for (int cx = x; cx < x + w && cx < s.world.size; ++cx)
+        for (int cy = y; cy < y + h && cy < s.world.size; ++cy)
+        {
+            if (!s.world.In(cx, cy))
+                continue;
+            int id = s.world.At(cx, cy).BaseTile();
+            if ((!naturalOnly || natural(id)) && AutoDozable(id) && s.cash >= PurchasePrice(s, 25) && sim.Spend(-1, PurchasePrice(s, 25)))
+            {
+                MapCell& c = s.world.At(cx, cy);
+                c.base = static_cast<uint16_t>((c.base & 0xF800) | GroundTile(s, sim.SoilWetness(), cx, cy));
+                ReshapeAround(s, cx, cy);
+            }
+        }
+}
+
 std::vector<int> ShopItems(int category)
 {
     switch (category)
@@ -102,9 +110,11 @@ int ShopOwnRecord(int rec) { return rec >= 21 && rec <= 36 ? 66 + rec - 21 : rec
 
 int ShopPrice(const GameState& s, int rec)
 {
-    if (rec >= 21 && rec <= 36)
-        return s.CatalogPrice(66 + rec - 21); // the seed record's own price: max(5, P18 / 4) at load, then max(5, market / 4) weekly
-    return s.CatalogPrice(rec);
+    // one place for the display and the charge, so the catalogue never disagrees with the till
+    const int base = rec >= 21 && rec <= 36
+        ? s.CatalogPrice(66 + rec - 21) // the seed record's own price: max(5, P18 / 4) at load, then max(5, market / 4) weekly
+        : s.CatalogPrice(rec);
+    return PurchasePrice(s, base);
 }
 
 int ShopPicture(const GameState& s, int rec)

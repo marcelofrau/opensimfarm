@@ -24,7 +24,7 @@ constexpr double kTimerHz = 50.0;
 
 namespace osf {
 
-enum class Speed { Ultra, Fast, Normal, Slow, Paused };
+enum class Speed { Ludicrous, Insane, Ultra, Fast, Normal, Slow, Paused };
 
 // An event shown in a modal box: events.dat record, alltiles.btl picture, and our own short wording for the status line.
 constexpr int kTownVoteEvent = -32; // GameEvent id that asks for the Town Choice vote

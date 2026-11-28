@@ -310,7 +310,12 @@ void StartScreen::MakePreview()
 
 void StartScreen::ToggleMapSize()
 {
-    _designMapSize = _designMapSize == kLargeMapSize ? kOriginalMapSize : kLargeMapSize;
+    if (_designMapSize == kOriginalMapSize)
+        _designMapSize = kLargeMapSize;
+    else if (_designMapSize == kLargeMapSize)
+        _designMapSize = kHugeMapSize;
+    else
+        _designMapSize = kOriginalMapSize;
     Generate(_byButton); // the preview shows a world of the new size at once
 }
 
@@ -329,7 +334,9 @@ void StartScreen::DrawMapSizeButton()
     _g.Fill(b.x, b.y, b.w, b.h, kBlack);
     _g.Fill(b.x + 1, b.y + 1, b.w - 2, b.h - 2, kLightGrey);
     _g.Bevel(b.x + 1, b.y + 1, b.w - 2, b.h - 2, true);
-    _g.TextCentre(b.x + b.w / 2, b.y + 7, _designMapSize == kLargeMapSize ? Tr("MAP 144 x 144") : Tr("MAP 96 x 96"), kBlack);
+    const char* label = _designMapSize == kHugeMapSize ? "MAP 384 x 384" :
+                        _designMapSize == kLargeMapSize ? "MAP 144 x 144" : "MAP 96 x 96";
+    _g.TextCentre(b.x + b.w / 2, b.y + 7, Tr(label), kBlack);
 }
 
 std::string StartScreen::DesignEvent(int x, int y)

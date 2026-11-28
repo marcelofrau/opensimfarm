@@ -62,7 +62,7 @@ def extract():
             if not name.endswith((".cpp", ".h")):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, ENGINE)
+            rel = os.path.relpath(path, ENGINE).replace(os.sep, "/")
             text = open(path, encoding="utf-8").read()
             for m in CALL.finditer(text):
                 s = unescape("".join(LIT.findall(m.group(1))))

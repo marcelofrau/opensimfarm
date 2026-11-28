@@ -570,14 +570,29 @@ void Gfx::DrawAnyTile(int id, int x, int y, int size)
     SDL_RenderCopy(_r, _masked, &src, &dst);
 }
 
+int Gfx::CharWidth(unsigned char ch)
+{
+    return FontAdvances(s_activeFont)[static_cast<size_t>(ch)];
+}
+
+int Gfx::TextWidth(const std::string& s)
+{
+    int w = 0;
+    for (const char chr : s)
+        w += CharWidth(static_cast<unsigned char>(chr));
+    return w;
+}
+
 void Gfx::Text(int x, int y, const std::string& s, int c)
 {
     TintFont(c);
-    for (size_t i = 0; i < s.size(); ++i)
+    int pen = x;
+    for (const char chr : s)
     {
-        const auto ch = static_cast<unsigned char>(s[i]);
+        const auto ch = static_cast<unsigned char>(chr);
         if (ch > 0x20)
-            Glyph(ch, x + static_cast<int>(i) * 8, y, _fontChoice);
+            Glyph(ch, pen, y, _fontChoice);
+        pen += CharWidth(ch);
     }
 }
 
@@ -588,7 +603,11 @@ void Gfx::TintFont(int c)
         _tint[k] = Ui(c)[k];
 }
 
-void Gfx::SetFont(int font) { _fontChoice = std::clamp(font, 0, FontCount() - 1); }
+void Gfx::SetFont(int font)
+{
+    _fontChoice = std::clamp(font, 0, FontCount() - 1);
+    s_activeFont = _fontChoice;
+}
 
 SDL_Texture* Gfx::FontAtlas(int font)
 {
@@ -607,11 +626,11 @@ SDL_Texture* Gfx::FontAtlas(int font)
     SDL_Texture*& atlas = _fontAtlases[static_cast<size_t>(font)];
     if (!atlas)
     {
-        const std::vector<uint32_t> argb = ModernFontAtlas(_font8, detail, font);
-        const int W = 16 * 8 * detail, H = 16 * kModernFontCellH * detail;
-        if (argb.empty() || !(atlas = SDL_CreateTexture(_r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, W, H)))
+        const ModernFontData argb = ModernFontAtlas(_font8, detail, font);
+        const int W = 16 * argb.cellW * detail, H = 16 * kModernFontCellH * detail;
+        if (argb.atlas.empty() || !(atlas = SDL_CreateTexture(_r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, W, H)))
             return nullptr;
-        SDL_UpdateTexture(atlas, nullptr, argb.data(), W * 4);
+        SDL_UpdateTexture(atlas, nullptr, argb.atlas.data(), W * 4);
         SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(atlas, SDL_ScaleModeLinear);
     }
@@ -622,9 +641,9 @@ void Gfx::Glyph(unsigned char ch, int x, int y, int font)
 {
     if (SDL_Texture* atlas = FontAtlas(font))
     {
-        const int d = _fontAtlasDetail;
-        const SDL_Rect src{ (ch % 16) * 8 * d, (ch / 16) * kModernFontCellH * d, 8 * d, kModernFontCellH * d };
-        const SDL_Rect dst = R(x, y - kModernFontAbove, 8, kModernFontCellH);
+        const int d = _fontAtlasDetail, cell = FontCellWidth(font);
+        const SDL_Rect src{ (ch % 16) * cell * d, (ch / 16) * kModernFontCellH * d, cell * d, kModernFontCellH * d };
+        const SDL_Rect dst = R(x, y - kModernFontAbove, cell, kModernFontCellH);
         SDL_SetTextureColorMod(atlas, _tint[0], _tint[1], _tint[2]);
         SDL_RenderCopy(_r, atlas, &src, &dst);
         return;
@@ -638,17 +657,21 @@ void Gfx::Glyph(unsigned char ch, int x, int y, int font)
 void Gfx::TextInFont(int font, int x, int y, const std::string& s, int c)
 {
     TintFont(c);
-    for (size_t i = 0; i < s.size(); ++i)
+    const auto& advances = FontAdvances(font);
+    int pen = x;
+    for (const char chr : s)
     {
-        const auto ch = static_cast<unsigned char>(s[i]);
+        const auto ch = static_cast<unsigned char>(chr);
         if (ch > 0x20)
-            Glyph(ch, x + static_cast<int>(i) * 8, y, font);
+            Glyph(ch, pen, y, font);
+        pen += advances[static_cast<size_t>(ch)];
     }
 }
 
 // the ink columns of each glyph (a blank glyph counts as columns 0..3), for TextFit's tight spacing
 uint8_t Gfx::s_ink[256][2] = {};
 uint8_t Gfx::s_capMark[256] = {};
+int Gfx::s_activeFont = kDefaultFont;
 
 void Gfx::DrawCapitalMark(unsigned char ch, int x, int y)
 {
@@ -663,8 +686,9 @@ void Gfx::DrawCapitalMark(unsigned char ch, int x, int y)
 // spacing used by TextFit: 8 = monospaced, else the gap in pixels between the letters' ink
 static int FitGap(const std::string& s, int room, int& width, int minGap = 0)
 {
-    width = static_cast<int>(s.size()) * 8;
-    if (width <= room)
+    width = Gfx::TextWidth(s);
+    // the proportional face already fits its own letters; the tight ink-only spacing is for the fixed-width faces
+    if (width <= room || ProportionalFont(Gfx::ActiveFont()))
         return 8;
     for (int gap = 1; gap >= minGap; --gap)
     {
@@ -776,8 +800,8 @@ void Gfx::DimRect(int x, int y, int w, int h, int alpha)
 }
 
 // The original's word wrap, step by step: each word is looked up first (its length skips any blanks,
-// '@' padding and '~' before it), goes to a new row when 8 x length + column + 8 passes the width, and is drawn
-// after one blank cell. Blanks, '@' and characters above 'z' are skipped; '~' starts a new row; '`' is a blank.
+// '@' padding and '~' before it), goes to a new row when its measured width + column + 8 passes the width, and is
+// drawn after one blank cell. Blanks, '@' and characters above 'z' are skipped; '~' starts a new row; '`' is a blank.
 // So a word that does not fit can move down a row before the '~' that comes ahead of it.
 // the text box's layout: each word with its position (draw may be empty); returns the height used
 static int WrapLayout(int w, const std::string& text, const std::function<void(int, int, const std::string&)>& draw)
@@ -796,13 +820,14 @@ static int WrapLayout(int w, const std::string& text, const std::function<void(i
             ++q;
         int len = 0;
         while (q < text.size() && text[q] && !sep(text[q]))
-            ++q, ++len;
-        if (8 * len + cx + 8 > w)
+            ++q, len += Gfx::CharWidth(static_cast<unsigned char>(text[q - 1]));
+        const int blank = Gfx::CharWidth(' ');
+        if (len + cx + blank > w)
         {
             cy += 8;
             cx = 0;
         }
-        cx += 8; // the blank cell before the word
+        cx += blank; // the blank cell before the word
         while (p < text.size() && text[p] && text[p] != '~' && sep(text[p]))
             ++p;
         std::string word;
@@ -810,7 +835,7 @@ static int WrapLayout(int w, const std::string& text, const std::function<void(i
             word += text[p] == '`' ? ' ' : text[p], ++p;
         if (draw)
             draw(cx, cy, word);
-        cx += 8 * static_cast<int>(word.size());
+        cx += Gfx::TextWidth(word);
         if (p < text.size() && text[p] == '~')
         {
             cy += 8;
@@ -835,6 +860,7 @@ int Gfx::SelfTest(const Megadata& mega, const MapGraphics& map)
     int fails = 0;
     auto check = [&](bool ok, const std::string& what) {
         std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+        std::fflush(stdout); // keep the last line when a check crashes
         fails += !ok;
     };
     constexpr int kW = 640 * 4, kH = 480 * 4;
@@ -847,6 +873,11 @@ int Gfx::SelfTest(const Megadata& mega, const MapGraphics& map)
             SDL_FreeSurface(target);
         return fails;
     }
+    struct RendererCleanup {
+        SDL_Renderer* renderer;
+        SDL_Surface* surface;
+        ~RendererCleanup() { SDL_DestroyRenderer(renderer); SDL_FreeSurface(surface); }
+    } cleanup{rd, target}; // declared before g, so g's textures die while the renderer still lives
     // what one drawing looks like: the frame's pixels after drawing at interface scale `scale`
     auto shot = [&](Gfx& g, int scale, const std::function<void()>& draw, int w, int h) {
         SDL_SetRenderDrawColor(rd, 255, 0, 255, 255);
@@ -861,12 +892,11 @@ int Gfx::SelfTest(const Megadata& mega, const MapGraphics& map)
                 px[static_cast<size_t>(y) * w * scale + x] = p[static_cast<size_t>(y) * (target->pitch / 4) + x] & 0xFFFFFF;
         return px;
     };
-    Gfx g;
+    {
+    Gfx g; // must die before rd: its destructor destroys textures that belong to that renderer
     if (!g.Init(rd, mega, map))
     {
         check(false, "the interface pictures could be read");
-        SDL_DestroyRenderer(rd);
-        SDL_FreeSurface(target);
         return fails;
     }
     struct Case
@@ -950,8 +980,9 @@ int Gfx::SelfTest(const Megadata& mega, const MapGraphics& map)
     for (int font = 1; font < FontCount(); ++font)
         for (int detail = 2; detail <= 4; ++detail)
         {
-            const std::vector<uint32_t> atlas = ModernFontAtlas(g._font8, detail, font);
-            const int cw = 8 * detail, chh = kModernFontCellH * detail, W = 16 * cw;
+            const ModernFontData made = ModernFontAtlas(g._font8, detail, font);
+            const std::vector<uint32_t>& atlas = made.atlas;
+            const int cw = made.cellW * detail, chh = kModernFontCellH * detail, W = 16 * cw;
             bool inked = !atlas.empty(), uncut = !atlas.empty();
             for (int c = 0x21; c < 256 && !atlas.empty(); ++c)
             {
@@ -977,9 +1008,9 @@ int Gfx::SelfTest(const Megadata& mega, const MapGraphics& map)
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("     a palette change at detail 4: %.2f s\n", secs);
     check(secs < 1.5, "a palette change at detail 4 stays quick");
-    SDL_DestroyRenderer(rd);
-    SDL_FreeSurface(target);
+    }
     std::printf("interface pictures %s\n", fails ? "FAIL" : "ok");
+    std::fflush(stdout);
     return fails;
 }
 

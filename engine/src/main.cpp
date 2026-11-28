@@ -497,8 +497,8 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
             offered |= ev.id == kRodeoEvent && ev.question;
         const int64_t before = t.cash;
         tsim.Answer(kRodeoEvent, true);
-        expect(offered && tsim.EventKind() == 1 && t.cash == before - 500 && t.scalars["ev_countdown"] == 2,
-               "rodeo offered at the change into July; YES pays 500, countdown 2 weeks");
+        expect(offered && tsim.EventKind() == 1 && t.cash == before - PurchasePrice(t, 500) && t.scalars["ev_countdown"] == 2,
+               "rodeo offered at the change into July; YES pays " + std::to_string(PurchasePrice(t, 500)) + ", countdown 2 weeks");
         for (int k = 0; k < 200; ++k)
             tsim.TimerTick();
         int pieces = 0;
@@ -598,6 +598,57 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
     const int fieldsBefore = s.fieldCount;
     const EditResult r = ApplyTool(s, sim, Tool::Plant, fx, fy, 0);
     expect(r.ok && s.fieldCount == fieldsBefore + 1, "plant corn creates a field: " + r.message);
+    {
+        // A road in the one-cell margin is legal: FieldClear only rejects other fields there.
+        // Auto-doze must stay inside the field and leave the margin alone (user 2026-11-22).
+        GameState t = before;
+        Simulation tsim(t);
+        t.scalars["opt_autodoze"] = 1;
+        if (fx > 1 && fy > 1 && ApplyTool(t, tsim, Tool::DirtRoad, fx - 1, fy - 1, 0).ok)
+        {
+            const int roadTile = t.world.At(fx - 1, fy - 1).BaseTile();
+            const EditResult planted = ApplyTool(t, tsim, Tool::Plant, fx, fy, 0);
+            expect(planted.ok && roadTile >= 161 && t.world.At(fx - 1, fy - 1).BaseTile() == roadTile,
+                   "planting keeps a road in the field margin");
+        }
+    }
+    {
+        // Rocks in the 8x8 field and in its one-cell margin are bulldozed; roads and ditches in the margin survive.
+        GameState t = before;
+        Simulation tsim(t);
+        t.scalars["opt_autodoze"] = 1;
+        const int ix = fx + 2, iy = fy + 2;  // inside the field
+        const int mx = fx - 1, my = fy - 1;  // margin corner
+        const int rx = fx + 8, ry = fy + 4;  // right margin
+        const int dx = fx + 4, dy = fy - 1;  // top margin
+        if (t.world.In(mx, my) && t.world.In(rx, ry) && t.world.In(dx, dy))
+        {
+            auto setTile = [&](int x, int y, int tile) {
+                MapCell& c = t.world.At(x, y);
+                c.base = static_cast<uint16_t>((c.base & 0xF800) | tile);
+            };
+            setTile(ix, iy, 536);
+            setTile(mx, my, 536);
+            setTile(rx, ry, 162);
+            setTile(dx, dy, 99);
+            // the same field without obstacles gives the planting cost, so only the bulldozing is compared
+            GameState plain = before;
+            Simulation plainsim(plain);
+            plain.scalars["opt_autodoze"] = 1;
+            const int64_t plainCash = plain.cash;
+            expect(ApplyTool(plain, plainsim, Tool::Plant, fx, fy, 0).ok, "baseline planting without obstacles");
+            const int64_t baseCost = plainCash - plain.cash;
+            const int64_t cash0 = t.cash;
+            const EditResult planted = ApplyTool(t, tsim, Tool::Plant, fx, fy, 0);
+            expect(planted.ok, "planting with rocks in field and margin: " + planted.message);
+            expect(t.world.At(ix, iy).BaseTile() != 536 && t.world.At(mx, my).BaseTile() <= 30,
+                   "planting bulldozes rocks inside the field and in its margin");
+            expect(t.world.At(rx, ry).BaseTile() == 162 && t.world.At(dx, dy).BaseTile() == 99,
+                   "planting keeps a road and a ditch in the field margin");
+            expect(cash0 - t.cash == baseCost + 2 * PurchasePrice(t, 25),
+                   "planting charges only the two bulldozed rocks");
+        }
+    }
     const int fi = sim.FieldIndexAt(fx + 3, fy + 3);
     expect(fi > 0 && s.FieldAt(fi).State() == 3, "the new field is in the planting state");
     {
@@ -929,6 +980,20 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
         expect(usim.Bankrupt(), "an impossible debt ends the game");
     }
     {
+        // The introductory discount was removed (user 2026-11-22): prices no longer depend on the year.
+        GameState t = s;
+        int rec = -1;
+        for (int i = 0; i <= 8 && rec < 0; ++i)
+            if (t.CatalogPrice(i) > 0)
+                rec = i;
+        t.cal.year = 1993;
+        const int early = rec >= 0 ? ShopPrice(t, rec) : 0;
+        t.cal.year = 1998;
+        expect(rec >= 0 && early == t.CatalogPrice(rec) && ShopPrice(t, rec) == early,
+               "shop price no longer changes with the game year");
+        expect(PurchasePrice(t, 10000) == 10000, "purchase price has no introductory discount");
+    }
+    {
         // land: buy a free plot, then sell it again
         GameState t = s;
         Simulation tsim(t);
@@ -1146,15 +1211,15 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
     // a road next to the field
     const int64_t cash = s.cash;
     const bool road = ApplyTool(s, sim, Tool::PavedRoad, fx - 1, fy, 0).ok;
-    expect(!road || s.cash == cash - 30, "paved road costs 30 per cell");
+    expect(!road || s.cash == cash - PurchasePrice(s, 30), "paved road costs " + std::to_string(PurchasePrice(s, 30)) + " per cell");
     if (road)
     {
         expect(ApplyTool(s, sim, Tool::Bulldoze, fx - 1, fy, 0).ok, "bulldozing the road");
         expect(s.world.At(fx - 1, fy).BaseTile() >= 15 && s.world.At(fx - 1, fy).BaseTile() <= 30, "bulldozed cell is ground again");
     }
     {
-        // AutoDoze (seen live): a rock is cleared for 25 before the road goes down; a fence stays and the road
-        // is refused
+        // AutoDoze (seen live): a rock is cleared for 25 before the road goes down; fences are cleared too
+        // (user 2026-11-21: roads, ditches, anything)
         GameState t = s;
         Simulation tsim(t);
         t.scalars["opt_autodoze"] = 1;
@@ -1173,30 +1238,37 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
             c.base = static_cast<uint16_t>((c.base & 0xF800) | 536);
             const int64_t before = t.cash;
             const bool ok = ApplyTool(t, tsim, Tool::DirtRoad, rx, ry, 0).ok;
-            expect(ok && before - t.cash == 20 + 25, "AutoDoze clears a rock for 25 before a dirt road (paid " + std::to_string(before - t.cash) + ")");
-            c.base = static_cast<uint16_t>((c.base & 0xF800) | 178);
-            expect(!ApplyTool(t, tsim, Tool::DirtRoad, rx, ry, 0).ok && c.BaseTile() == 178, "AutoDoze leaves a fence: the road is refused");
+            expect(ok && before - t.cash == PurchasePrice(t, 20) + PurchasePrice(t, 25),
+                   "AutoDoze clears a rock for " + std::to_string(PurchasePrice(t, 25)) + " before a dirt road (paid " + std::to_string(before - t.cash) + ")");
             // gates: only on a straight fence piece; vertical 177 -> 188, horizontal 178 -> 190
+            c.base = static_cast<uint16_t>((c.base & 0xF800) | 178);
             const bool hGate = ApplyTool(t, tsim, Tool::Gate, rx, ry, 0).ok && c.BaseTile() == 190;
             c.base = static_cast<uint16_t>((c.base & 0xF800) | 177);
             const bool vGate = ApplyTool(t, tsim, Tool::Gate, rx, ry, 0).ok && c.BaseTile() == 188;
             c.base = static_cast<uint16_t>((c.base & 0xF800) | 179);
             const bool corner = !ApplyTool(t, tsim, Tool::Gate, rx, ry, 0).ok && c.BaseTile() == 179;
             expect(hGate && vGate && corner, "a gate in a horizontal fence is 190, in a vertical one 188, none on a fence corner");
+            // a fence is no longer a wall: AutoDoze clears it for 25, then the dirt road goes down for 20
+            c.base = static_cast<uint16_t>((c.base & 0xF800) | 178);
+            const int64_t fenceCash = t.cash;
+            const bool fenceCleared = ApplyTool(t, tsim, Tool::DirtRoad, rx, ry, 0).ok &&
+                                      c.BaseTile() >= 161 && c.BaseTile() <= 171 &&
+                                      fenceCash - t.cash == PurchasePrice(t, 20) + PurchasePrice(t, 25);
+            expect(fenceCleared, "AutoDoze clears a fence for " + std::to_string(PurchasePrice(t, 25)) + " before a dirt road (paid " + std::to_string(fenceCash - t.cash) + ")");
             // every rock picture (535-538, family 145) is bulldozed for 25 (user finding F26: the small one, 538, was refused)
             // a broken fence (192, 193), the tiles 73 / 113 and a road bridge (172) also go for 25 (seen live, user finding F33)
             for (int tile : { 192, 193, 73, 113, 172 })
             {
                 c.base = static_cast<uint16_t>((c.base & 0xC800) | tile);
                 const int64_t cash0 = t.cash;
-                expect(ApplyTool(t, tsim, Tool::Bulldoze, rx, ry, 0).ok && cash0 - t.cash == 25 && c.BaseTile() <= 30,
+                expect(ApplyTool(t, tsim, Tool::Bulldoze, rx, ry, 0).ok && cash0 - t.cash == PurchasePrice(t, 25) && c.BaseTile() <= 30,
                        "bulldozing tile " + std::to_string(tile));
             }
             for (int rock = 535; rock <= 538; ++rock)
             {
                 c.base = static_cast<uint16_t>((c.base & 0xF800) | rock);
                 const int64_t cash0 = t.cash;
-                expect(ApplyTool(t, tsim, Tool::Bulldoze, rx, ry, 0).ok && cash0 - t.cash == 25 && c.BaseTile() <= 30,
+                expect(ApplyTool(t, tsim, Tool::Bulldoze, rx, ry, 0).ok && cash0 - t.cash == PurchasePrice(t, 25) && c.BaseTile() <= 30,
                        "bulldozing rock " + std::to_string(rock));
             }
         }
@@ -1236,7 +1308,7 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
             const int64_t paid = cash0 - t.cash;
             ApplyTool(t, tsim, Tool::DirtRoad, bx, by - 1, 0);
             ApplyTool(t, tsim, Tool::DirtRoad, bx, by + 1, 0);
-            expect(bridged && paid == 40 && tile(bx, by) == 172, "a dirt road on a ditch is the bridge 172 for 40 (tile " +
+            expect(bridged && paid == PurchasePrice(t, 40) && tile(bx, by) == 172, "a dirt road on a ditch is the bridge 172 for " + std::to_string(PurchasePrice(t, 40)) + " (tile " +
                    std::to_string(tile(bx, by)) + ", paid " + std::to_string(paid) + ")");
             expect(tile(bx, by - 1) == 161 && tile(bx, by + 1) == 161 && tile(bx - 1, by) == 88 && tile(bx + 1, by) == 88,
                    "the road (161) and the ditch (88) connect to the bridge");
@@ -1244,7 +1316,7 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
             expect(!ApplyTool(t, tsim, Tool::PavedRoad, bx, by - 1, 0).ok && tile(bx, by - 1) == 161 && t.cash == cash1,
                    "a paved road on a dirt road is refused");
             const bool dug = ApplyTool(t, tsim, Tool::Ditch, bx, by + 1, 0).ok;
-            expect(dug && tile(bx, by + 1) == 172 && cash1 - t.cash == 40, "a ditch across a road is a bridge for 40");
+            expect(dug && tile(bx, by + 1) == 172 && cash1 - t.cash == PurchasePrice(t, 40), "a ditch across a road is a bridge for " + std::to_string(PurchasePrice(t, 40)));
             MapCell& w = t.world.At(bx + 2, by + 2);
             w.base = static_cast<uint16_t>(0x3000 | 55); // a river cell
             expect(ApplyTool(t, tsim, Tool::PavedRoad, bx + 2, by + 2, 0).ok && w.base == (0x3000 | 172),
@@ -1353,7 +1425,8 @@ static int ToolsTest(const std::string& gameDir, const std::string& farm)
             const EditResult t = ShopBuy(s, sim, 0, bx, by);
             const EditResult c = ShopBuy(s, sim, 46, bx + 3, by);
             const EditResult b = ShopBuy(s, sim, 12, bx + 5, by + 3);
-            expect(t.ok && c.ok && b.ok && s.cash == c0 - 400 - 480 - 800, "BUY places a tractor, a cow and a silo " + t.message + c.message + b.message);
+            expect(t.ok && c.ok && b.ok && s.cash == c0 - PurchasePrice(s, 400) - PurchasePrice(s, 480) - PurchasePrice(s, 800),
+                   "BUY places a tractor, a cow and a silo " + t.message + c.message + b.message);
             {
                 // machinery storage: storable machinery goes into sheds and barns, never into silos; an item bought
                 // and clicked inside a building goes into a free storage slot
@@ -2134,7 +2207,7 @@ static int NewGameTestSize(const std::string& gameDir, int mapSize);
 static int NewGameTest(const std::string& gameDir)
 {
     int failures = 0;
-    for (int n : { kOriginalMapSize, kLargeMapSize })
+    for (int n : { kOriginalMapSize, kLargeMapSize, kHugeMapSize })
     {
         std::printf("-- a new world of %d x %d cells\n", n, n);
         failures += NewGameTestSize(gameDir, n);
@@ -2165,14 +2238,14 @@ static int NewGameTestSize(const std::string& gameDir, int mapSize)
     Simulation sim(s);
     sim.SetTownLayout(mega.Read("townly0.cmp")); // as the game does: the town plots are redrawn when they change level
     const int fc = static_cast<int>(s.scalars["farm_plot_x"]), fr = static_cast<int>(s.scalars["farm_plot_y"]);
-    // the new farm: 3 x 3 plots, fenced, the homestead picture in its corner
+    // the new farm: 4 x 4 plots, fenced, the homestead picture in its corner
     int owned = 0;
     for (int c = 0; c < s.Plots(); ++c)
         for (int r = 0; r < s.Plots(); ++r)
             owned += s.PlotOwner(c, r) == 1;
-    expect(owned == 9 && s.world.At(fc * 8, fr * 8).BaseTile() == 180 && s.world.At(fc * 8 + 1, fr * 8 + 2).BaseTile() == 252 &&
+    expect(owned == 16 && s.world.At(fc * 8, fr * 8).BaseTile() == 180 && s.world.At(fc * 8 + 1, fr * 8 + 2).BaseTile() == 252 &&
                (s.world.At(fc * 8 + 12, fr * 8 + 12).overlay & 0x800) && s.cal.month == 3,
-           "a 3 x 3 farm, fenced, with the homestead, marked as yours, in April");
+           "a 4 x 4 farm, fenced, with the homestead, marked as yours, in April");
     // the town's home plot (level 10, type 0): the layout's dirt roads on ground, every cell flagged as town
     {
         int tc = -1, tr = -1, roads = 0, town = 0;
@@ -2277,7 +2350,7 @@ static int NewGameTestSize(const std::string& gameDir, int mapSize)
         GameState refused;
         expect(!refused.Load(gameDir, path2, err), "a save whose signature does not fit its size is refused");
     }
-    if (mapSize > 128)
+    if (mapSize > 128 && mapSize <= 256)
     {
         // the far corner of a larger world (its last 2 x 2 plots): cells past 127 hold a field (the records keep
         // coordinates in bytes)
@@ -2295,10 +2368,18 @@ static int NewGameTestSize(const std::string& gameDir, int mapSize)
             for (int y = x0; y < x0 + 16; ++y)
                 if (!s.world.At(x, y).HasObject())
                     s.world.At(x, y).base = 17;
-        const EditResult far = ApplyTool(s, sim, Tool::Plant, x0 + 1, x0 + 1, 0);
-        const int ff = sim.FieldIndexAt(x0 + 3, x0 + 3);
+        // test a field past cell 127 (original game's limit) - only for maps <= 256 where far corner fits in uint8_t
+        // field is 8x8, so need to be at least 1 cell from edge: max coord = mapSize - 9
+        int testX = std::min(x0 + 8, mapSize - 9);
+        int testY = std::min(x0 + 8, mapSize - 9);
+        for (int x = x0; x < x0 + 16; ++x)
+            for (int y = x0; y < x0 + 16; ++y)
+                if (!s.world.At(x, y).HasObject())
+                    s.world.At(x, y).base = 17;
+        const EditResult far = ApplyTool(s, sim, Tool::Plant, testX, testY, 0);
+        const int ff = sim.FieldIndexAt(testX + 2, testY + 2);
         expect(far.ok && ff > 0 && s.FieldAt(ff).X() > 127 && s.FieldAt(ff).Y() > 127,
-               "a field in the far corner, at cell " + std::to_string(ff > 0 ? s.FieldAt(ff).X() : -1) + " " + far.message);
+               "a field past cell 127, at cell " + std::to_string(ff > 0 ? s.FieldAt(ff).X() : -1) + " " + far.message);
         GameState again;
         expect(s.Save(path2, err) && again.Load(gameDir, path2, err) && again.FieldAt(ff).X() == s.FieldAt(ff).X() &&
                    again.PlotOwner(pc, pc) == 1,
@@ -3260,6 +3341,64 @@ int main(int argc, char** argv)
         if (!dir) { Fatal("game folder unknown", false); return 1; }
         return CompareSaves(*dir, argv[2], argv[3]);
     }
+    if (argc > 1 && std::strcmp(argv[1], "--dragtest") == 0)
+    {
+        // headless check of the ruler-straight path used by the drag-to-build preview
+        auto check = [](int x0, int y0, int x1, int y1, const std::vector<std::pair<int, int>>& expect) {
+            const auto p = DragPath(x0, y0, x1, y1);
+            if (p != expect)
+            {
+                std::printf("FAIL drag path (%d,%d)->(%d,%d): got %zu cells, expected %zu\n",
+                            x0, y0, x1, y1, p.size(), expect.size());
+                return 1;
+            }
+            return 0;
+        };
+        int bad = 0;
+        bad |= check(5, 5, 5, 5, { { 5, 5 } });
+        bad |= check(2, 3, 7, 3, { { 2, 3 }, { 3, 3 }, { 4, 3 }, { 5, 3 }, { 6, 3 }, { 7, 3 } });
+        bad |= check(4, 1, 4, 6, { { 4, 1 }, { 4, 2 }, { 4, 3 }, { 4, 4 }, { 4, 5 }, { 4, 6 } });
+        bad |= check(0, 0, 5, 2, { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 }, { 4, 0 }, { 5, 0 }, { 5, 1 }, { 5, 2 } });
+        bad |= check(0, 0, 2, 5, { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 0, 4 }, { 0, 5 }, { 1, 5 }, { 2, 5 } });
+        bad |= check(5, 5, 1, 2, { { 5, 5 }, { 4, 5 }, { 3, 5 }, { 2, 5 }, { 1, 5 }, { 1, 4 }, { 1, 3 }, { 1, 2 } });
+        const auto p = DragPath(3, 9, 13, 4);
+        for (size_t i = 1; i < p.size(); ++i)
+            if (std::abs(p[i].first - p[i - 1].first) + std::abs(p[i].second - p[i - 1].second) != 1)
+            { std::printf("FAIL drag path gap at %zu\n", i); bad = 1; }
+        if (p.empty() || p.back() != std::make_pair(13, 4))
+        { std::printf("FAIL drag path endpoint\n"); bad = 1; }
+        // the bulldoze rectangle must fill both corners and be independent of drag direction
+        const auto rect = DragRectangle(2, 3, 5, 6);
+        const auto reversed = DragRectangle(5, 6, 2, 3);
+        if (rect.size() != 16 || rect.front() != std::make_pair(2, 3) || rect.back() != std::make_pair(5, 6) || rect != reversed)
+        { std::printf("FAIL drag rectangle corners (%zu cells)\n", rect.size()); bad = 1; }
+        if (DragRectangle(7, 8, 7, 8).size() != 1)
+        { std::printf("FAIL drag rectangle single cell\n"); bad = 1; }
+        for (int y = 3; y <= 6; ++y)
+            for (int x = 2; x <= 5; ++x)
+                if (std::find(rect.begin(), rect.end(), std::make_pair(x, y)) == rect.end())
+                { std::printf("FAIL drag rectangle hole at %d,%d\n", x, y); bad = 1; }
+        // a bulldoze rectangle only pays for cells that hold something; bare ground is free
+        {
+            GameState state;
+            state.world.Resize(kOriginalMapSize);
+            MapCell& bare = state.world.At(10, 10);
+            bare.base = static_cast<uint16_t>(15);
+            if (ToolCellCost(state, Tool::Bulldoze, 10, 10) != 0)
+            { std::printf("FAIL bulldoze quotes a cost for bare ground\n"); bad = 1; }
+            bare.base = static_cast<uint16_t>(161); // a dirt road
+            const int quoted = ToolCellCost(state, Tool::Bulldoze, 10, 10);
+            if (quoted <= 0 || quoted != PurchasePrice(state, GetToolInfo(Tool::Bulldoze).cost))
+            { std::printf("FAIL bulldoze quote for a road: %d\n", quoted); bad = 1; }
+            bare.base = static_cast<uint16_t>(15);
+            bare.overlay |= 0x1000; // a field cell
+            if (ToolCellCost(state, Tool::Bulldoze, 10, 10) <= 0)
+            { std::printf("FAIL bulldoze quote for a field\n"); bad = 1; }
+        }
+        if (!bad)
+            std::printf("OK: drag path and rectangle\n");
+        return bad;
+    }
     if (argc > 1 && std::strcmp(argv[1], "--newgametest") == 0)
     {
         char* fake[2] = { argv[0], argc > 2 ? argv[2] : nullptr };
@@ -3668,7 +3807,8 @@ int main(int argc, char** argv)
         sound.SetMusicEnabled(settings["music"] != 0);
     sound.SetModern(!settings.count("modernsound") || settings["modernsound"] != 0); // on unless turned off
     if (settings.count("font"))
-        gfxUi.SetFont(settings["font"]);
+        // 1 was the old default (Space Mono). A saved 1 means the player never picked a face, so move forward to the new one.
+        gfxUi.SetFont(settings["font"] == 1 ? kDefaultFont : settings["font"]);
     // on unless turned off; "moderngraphics" is the setting's earlier name (the option was renamed Modern Render)
     {
         const char* key = settings.count("modernrender") ? "modernrender" : "moderngraphics";

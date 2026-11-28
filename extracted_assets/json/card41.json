@@ -1,0 +1,9 @@
+{
+  "raw_size": 206,
+  "raw_hex": "86420090001800862a0018007800845001c80003000100842001c8000d002a0084f000c8000e0028008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f0004c617267652053696c6f7320617265207573656420746f",
+  "strings": [
+    "Structure Information",
+    "Large Silos are used to store harvests.  They can store four (4) harvested crops.  Large Silos cost $2400.",
+    "rooster.voc"
+  ]
+}

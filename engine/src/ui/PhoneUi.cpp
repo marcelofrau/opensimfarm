@@ -481,8 +481,8 @@ void GameUi::DrawPhoneBars()
     _g.SmallText(4 + Gfx::TextWidth(shownDate) + 2, 4, ">", kNavy);
     _g.TextRight(bw - 5 - arrow, 3, cash, _shownCash < 0 ? kRed : kNavy);
     _g.SmallText(bw - 5 - arrow + 2, 4, ">", kNavy);
-    static const char* const kSpeedName[5] = { N_("Ultra"), N_("Fast"), N_("Normal"), N_("Slow"), N_("Pause") };
-    const std::string speed = std::string(Tr(kSpeedName[std::clamp(static_cast<int>(_ctx.sim->GetSpeed()), 0, 4)])) + " >";
+    static const char* const kSpeedName[7] = { N_("Ludicrous"), N_("Insane"), N_("Ultra"), N_("Fast"), N_("Normal"), N_("Slow"), N_("Pause") };
+    const std::string speed = std::string(Tr(kSpeedName[std::clamp(static_cast<int>(_ctx.sim->GetSpeed()), 0, 6)])) + " >";
     const int sx = bw - 5 - Gfx::SmallTextWidth(speed);
     _g.SmallText(sx, sy + 2, speed, kNavy);
     std::string text = StatusText();

@@ -1,0 +1,9 @@
+{
+  "raw_size": 233,
+  "raw_hex": "8642009000180086290018007800845001c80003000100842001c8000e0024008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f00043726f70204475737465727320617265207573656420746f2065666669636965",
+  "strings": [
+    "Machinery Information",
+    "Crop Dusters are used to efficiently spray large numbers of fields.  Crop Dusters cost $6000 and require an airport to be present in the town.",
+    "rooster.voc"
+  ]
+}

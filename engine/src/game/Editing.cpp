@@ -33,6 +33,21 @@ bool HasObject(const GameState& s, int x, int y) { return s.world.At(x, y).HasOb
 bool Owned(const GameState& s, int x, int y) { return s.PlotOwner(x / 8, y / 8) == 1; }
 // buildable land: ground or a road piece (ground family or road families)
 bool Buildable(int id) { return kGround.Has(id) || kDirt.Has(id) || kPaved.Has(id); }
+// what a target cell must hold for a placement tool. Shared by ApplyTool and the drag preview.
+bool ToolFits(Tool tool, int id)
+{
+    switch (tool)
+    {
+    case Tool::Gate: return id == kFence.base || id == kFence.base + 1;
+    case Tool::Valve: return kDitchEmpty.Has(id) || kDitchFull.Has(id);
+    case Tool::PavedRoad:
+    case Tool::DirtRoad:
+    case Tool::Ditch:
+    case Tool::Fence:
+    case Tool::Trees: return kGround.Has(id);
+    default: return Buildable(id);
+    }
+}
 
 // which connection set a tile belongs to: 1 road, 2 fence, 3 ditch, 0 none
 int ConnectionSet(int id)
@@ -342,6 +357,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
     if (!s.world.In(cx, cy))
         return Refuse();
     const ToolInfo& info = GetToolInfo(tool);
+    const int cost = PurchasePrice(s, info.cost);
     const int id = Id(s, cx, cy);
 
     if (tool == Tool::Spray)
@@ -373,6 +389,13 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
             sim.RollPressures(f); // as for a new field (below)
             sim.StampPlant(fi, param & 15, s.cal.AbsWeek()); // the crop's plan, with its harvest week
             return { true, "Planting " + s.crops[param & 15].name + ".", "ploptool.voc" };
+        }
+        // Auto-doze the 8x8 field itself, then the one-cell margin for rocks and trees only: roads, ditches and
+        // fences there are legal next to a field and must survive (user 2026-11-22).
+        if (s.scalars["opt_autodoze"])
+        {
+            AutoDoze(s, sim, cx, cy, 8, 8);
+            AutoDoze(s, sim, cx - 1, cy - 1, 10, 10, true);
         }
         if (std::string why; !FieldClear(s, sim, cx, cy, why))
             return Refuse(why);
@@ -454,7 +477,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
             // the original asks "destroy this field?"; YES costs 25 and deletes it (param 1 = already answered)
             if (param == 1)
             {
-                if (!sim.Spend(-1, 25))
+                if (!sim.Spend(-1, PurchasePrice(s, 25)))
                     return Refuse(Tr("Not enough money."));
                 sim.DeleteField(fi);
                 return { true, "", "bulldoze.voc" };
@@ -499,7 +522,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
                    // (seen live: 192, 193, 73, 113 and 172 each went for 25; user finding F33)
                    id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114))
             return Refuse();
-        if (!sim.Spend(-1, info.cost))
+        if (!sim.Spend(-1, cost))
             return Refuse(Tr("Not enough money."));
         if (const int it = sim.ItemAt(cx, cy, 300))
             sim.RemoveItem(it);
@@ -526,19 +549,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
     }
 
     // placement: what the target cell must hold
-    bool fits = false;
-    switch (tool)
-    {
-    case Tool::Gate: fits = id == kFence.base || id == kFence.base + 1; break; // only a straight fence piece
-    case Tool::Valve: fits = kDitchEmpty.Has(id) || kDitchFull.Has(id); break;
-    case Tool::PavedRoad:
-    case Tool::DirtRoad: fits = kGround.Has(id); break; // a road goes on ground only (not over the other road kind)
-    case Tool::Ditch: fits = kGround.Has(id); break;    // on a road it is a bridge (below)
-    case Tool::Fence:
-    case Tool::Trees: fits = kGround.Has(id); break;    // the original's dispatcher takes bare ground only, no road
-
-    default: fits = Buildable(id); break;
-    }
+    bool fits = ToolFits(tool, id);
     // A road on a ditch (tiles 87-109) or on water (39-69), or a ditch on a road, becomes a road bridge (tile 172,
     // whichever way it runs; the cell keeps its water flags) at the bridge price. The bridge keeps its picture; the
     // road and ditch pieces around it connect to it.
@@ -547,7 +558,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
         ((roadTool && ((id >= 87 && id <= 109) || (id >= 39 && id <= 69))) ||
          (tool == Tool::Ditch && (kPaved.Has(id) || kDirt.Has(id)))))
     {
-        if (!sim.Spend(-1, kBridgeCost))
+        if (!sim.Spend(-1, PurchasePrice(s, kBridgeCost)))
             return Refuse(Tr("Not enough money."));
         SetBase(s, cx, cy, kBridge.base);
         ReshapeAround(s, cx, cy);
@@ -555,8 +566,8 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
     }
     if (!fits && !HasObject(s, cx, cy) && s.scalars["opt_autodoze"] && tool != Tool::Gate && tool != Tool::Valve && AutoDozable(id))
     {
-        // AutoDoze: clear a rock or tree first at the bulldoze price; roads, fences and ditches stay
-        if (!sim.Spend(-1, GetToolInfo(Tool::Bulldoze).cost))
+        // AutoDoze: clear rocks, trees, roads, fences, ditches, valves, bridges at bulldoze price
+        if (!sim.Spend(-1, PurchasePrice(s, GetToolInfo(Tool::Bulldoze).cost)))
             return Refuse(Tr("Not enough money."));
         SetBase(s, cx, cy, GroundTile(s, sim.SoilWetness(), cx, cy));
         ReshapeAround(s, cx, cy);
@@ -564,7 +575,7 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
     }
     if (!fits || HasObject(s, cx, cy))
         return Refuse();
-    if (!sim.Spend(-1, info.cost))
+    if (!sim.Spend(-1, cost))
         return Refuse(Tr("Not enough money."));
 
     switch (tool)
@@ -601,6 +612,53 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
 
 bool FieldPositionOk(GameState& s, Simulation& sim, int x, int y, std::string& why) { return FieldClear(s, sim, x, y, why); }
 
-bool AutoDozable(int id) { return (id >= 535 && id <= 538) || (id >= 131 && id <= 146); }
+// Auto-dozable tiles: rocks/trees (535-538, 131-146), roads (150-171), fences (177-187), ditches (87-108), valves (122-125), bridges (172-173)
+bool AutoDozable(int id)
+{
+    return (id >= 535 && id <= 538) || (id >= 131 && id <= 146) ||   // rocks/trees
+           (id >= 150 && id <= 171) || (id >= 177 && id <= 187) ||     // roads, fences
+           (id >= 87 && id <= 108) || (id >= 122 && id <= 125) ||      // ditches, valves
+           (id >= 172 && id <= 173);                                    // road bridges
+}
+
+int ToolCellCost(const GameState& s, Tool tool, int cx, int cy)
+{
+    if (!s.world.In(cx, cy))
+        return -1;
+    const MapCell& c = s.world.At(cx, cy);
+    const int id = c.BaseTile();
+    // ApplyTool refuses town cells for every tool, and asks for ownership of a fence or of hay/trough on bare
+    // ground. The preview must mark those cells blocked instead of quoting a cost that will not be charged.
+    if ((c.overlay & 0x4000) ||
+        ((tool == Tool::Fence || ((tool == Tool::Hay || tool == Tool::Trough) && kGround.Has(id))) &&
+         s.PlotOwner(cx / 8, cy / 8) != 1))
+        return -1;
+    // Bulldoze accepts objects, fields and buildings. Its real rules need Simulation state and can ask for
+    // confirmation, so leave the decision to ApplyTool at commit. An empty cell costs nothing: a rectangle
+    // drawn over bare ground must not spend the player's money or mark those cells as unaffordable.
+    if (tool == Tool::Bulldoze)
+    {
+        const bool hasTarget = c.HasObject() || (c.overlay & 0x1000) ||
+            kPaved.Has(id) || kDirt.Has(id) || kFence.Has(id) || kGate.Has(id) ||
+            kDitchEmpty.Has(id) || kDitchFull.Has(id) || kValve.Has(id) ||
+            kTrees.Has(id) || kTrough.Has(id) || kRocks.Has(id) ||
+            id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114;
+        return hasTarget ? PurchasePrice(s, GetToolInfo(tool).cost) : 0;
+    }
+    if (c.HasObject())
+        return -1;
+    const int cost = PurchasePrice(s, GetToolInfo(tool).cost);
+    if (ToolFits(tool, id))
+        return cost;
+    // a road over a ditch or water, and a ditch over a road, become a bridge (same rule as ApplyTool)
+    const bool roadTool = tool == Tool::PavedRoad || tool == Tool::DirtRoad;
+    if ((roadTool && ((id >= 87 && id <= 109) || (id >= 39 && id <= 69))) ||
+        (tool == Tool::Ditch && (kPaved.Has(id) || kDirt.Has(id))))
+        return PurchasePrice(s, kBridgeCost);
+    const auto doze = s.scalars.find("opt_autodoze");
+    if (doze != s.scalars.end() && doze->second && tool != Tool::Gate && tool != Tool::Valve && AutoDozable(id))
+        return cost + PurchasePrice(s, GetToolInfo(Tool::Bulldoze).cost);
+    return -1;
+}
 
 } // namespace osf

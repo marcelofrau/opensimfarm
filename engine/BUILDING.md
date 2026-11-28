@@ -172,4 +172,4 @@ build, `./build/opensimfarm --langtest` checks that every translation uses lette
 its text, and fits the place it is drawn in.
 
 ## Third-party parts
-Built into the program: the fonts on offer in Options > Advanced, Space Mono, IBM Plex Mono, JetBrains Mono and Press Start 2P (each under the SIL Open Font License 1.1, with its licence beside it in `engine/src/third_party/fonts/<font>/OFL.txt`; the packages include them as FONT-LICENSE.txt), and stb_truetype (public domain / MIT, `engine/src/third_party/stb_truetype.h`), which draws them.
+Built into the program: the fonts on offer in Options > Advanced, Space Mono, IBM Plex Mono, JetBrains Mono, Press Start 2P and IBM Plex Sans Condensed (the default; each under the SIL Open Font License 1.1, with its licence beside it in `engine/src/third_party/fonts/<font>/OFL.txt`; the packages include them as FONT-LICENSE.txt), and stb_truetype (public domain / MIT, `engine/src/third_party/stb_truetype.h`), which draws them.

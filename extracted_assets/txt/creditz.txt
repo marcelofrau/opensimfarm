@@ -1,0 +1,156 @@
+
+
+
+      Producer and
+    Additional Design:
+      Michael Perry
+
+  Computer Art Director:
+      Jenny Martin
+
+
+
+      Computer Art:
+      Suzie Greene
+     Bonnie Borucki
+    Sharon Stambaugh
+     Donna Buttlaire
+      Sharon Perry
+       Mary Schewe
+
+     Additional Art:
+    Maureen Gilhooly
+   Kelli Jayne Pearson
+       Joel Aaron
+
+    Sound Programming:
+       John Miles
+      Brian Conrad
+
+      Sound Effects:
+      Michael Perry
+       Eric Albers
+
+         Music:
+       Sue Kasper
+
+   Technical Director:
+      Brian Conrad
+
+  Installer Programming:
+      Andrei Snegov
+
+   Crop Data Research:
+    Kathleen Robinson
+
+    Product Manager:
+       Larry Lee
+
+
+
+
+   Executive-Type Guy
+      In Charge Of
+  Product Development:
+      Joe Scirica
+
+
+
+
+
+
+      Text Editing:
+      Tom Bentley
+     Michael Bremer
+      Debra Larson
+
+      QA Supervisor:
+       Alan Barton
+
+     Lead Tester/QA:
+      Don-Jah Horat
+
+
+    
+    Night Shift Lead:
+    Manny "Applejack"
+        Granillo
+
+       QA Jah Army:
+      Roger Johnsen
+    Kathleen "Mother
+     Goose" Robinson
+       Chris Weiss
+
+
+
+  Tech Support Weenies:
+     Carter Lipscomb
+  Kevin "Scooter" O'Hare
+       Peter Alau
+     Chris Blackwell
+   Kirk "Blud" Lesser
+  (The Special Weenie)
+
+
+
+       Thanks To:
+       Jeff Braun
+       Will Wright
+       Joe Scirica
+       Bob Derber
+      Brian Conrad
+      Andrei Snegov
+       Jon "Uh Oh,
+     It Pooped" Ross
+    Jim "Don't Worry
+    About It" Siefert
+
+    Don "Worry About
+      It" Walters
+ Mike "The Net Goes Down
+   When I Die" Stockam
+        Vera Jaye
+     Kristine Brogno
+       Val Garcia
+       Kim Vincent
+      Michael Wyman
+      Joyce Mattos
+       Steve Ronan
+
+    Special Thanks To:
+     Carla and David
+        Maybeline
+         Michele
+     Trayse and Aaron
+          Jess
+          Sandy      
+      Chris & Lori
+      Matt & Vicky
+     Mitzi (Wherever
+       you are...)
+
+ Additional Yee-Haws To:
+       The SimSox
+   Breakfast Pyramids
+      Latte Grandes
+    George and Denny
+ (The Casa Relief Crew)
+     Lipsconda Cark
+       Alcibiades
+     Mr. Green Jeans
+          and
+         Maxine
+
+
+  Instrument sounds for
+    Yamaha Gold Sound
+Standard (GSS) compatible
+ cards are based on tone
+  libraries produced by
+    The Fat Man and
+developed by Kevin Phelan
+   and George Alistair
+  Sanger. Copyright 1993,
+      The Fat Man
+``

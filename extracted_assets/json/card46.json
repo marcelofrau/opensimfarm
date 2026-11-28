@@ -1,0 +1,9 @@
+{
+  "raw_size": 284,
+  "raw_hex": "8642009000180086330018007800845001c80003000100842001c8000d002f0084f000c8000e002d008768006000b00053747275637475726520496e666f726d6174696f6e008788007800f00057617465722050756d70732063616e2070756d70207761",
+  "strings": [
+    "Structure Information",
+    "Water Pumps can pump water from rivers and lakes to your fields via irrigation ditches.  For further pumping, use more than one pump.  Floods can disable them.  Water Pumps cost $1000.",
+    "rooster.voc"
+  ]
+}

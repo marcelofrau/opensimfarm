@@ -690,7 +690,7 @@ int Machines::Dispatch(int type, int x, int y)
     // no idle machine of the type: with AutoLease on (menu flag 6) one is leased for half its catalogue price,
     // paid now; without the money nothing happens and the job waits
     (void)owned;
-    if (!best && _s.scalars["menu_6"] && _sim.Spend(1500, _s.CatalogPrice(type) / 2))
+    if (!best && _s.scalars["menu_6"] && _sim.Spend(1500, PurchasePrice(_s, _s.CatalogPrice(type) / 2)))
         best = Lease(type);
     else if (!best && _tick - _lastMachineNote > 2000)
     {

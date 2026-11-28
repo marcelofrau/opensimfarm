@@ -127,4 +127,11 @@ struct GameState
     void FixEventGroundTable(); // the event-ground table as (x, y) pairs (repairs saves of engine versions up to 0.5.2)
 };
 
+// Single seam for purchase prices. The introductory 30% discount was removed (user 2026-11-22):
+// cheap plots plus cheap early years made the game too easy. Kept so callers stay unchanged.
+inline int PurchasePrice(const GameState&, int price)
+{
+    return price;
+}
+
 } // namespace osf

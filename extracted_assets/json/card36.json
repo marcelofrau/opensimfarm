@@ -1,0 +1,9 @@
+{
+  "raw_size": 242,
+  "raw_hex": "8642009000180086280018007800845001c80003000100842001c8000d00250084f000c8000e0023008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f000547275636b7320617265207573656420746f207472616e",
+  "strings": [
+    "Machinery Information",
+    "Trucks are used to transport harvested crops from fields to silos or the town.  Trucks cost $500 new and occupy two (2) spaces in a structure.",
+    "rooster.voc"
+  ]
+}

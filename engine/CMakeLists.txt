@@ -132,7 +132,10 @@ if(EMSCRIPTEN)
         -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ENV,callMain -sENVIRONMENT=web)
 endif()
 if(WIN32)
-    set_target_properties(opensimfarm PROPERTIES WIN32_EXECUTABLE ON)
+    # MinGW + SDL2main provides WinMain; WIN32_EXECUTABLE adds -mwindows which conflicts
+    if(NOT (MINGW AND TARGET SDL2::SDL2main))
+        set_target_properties(opensimfarm PROPERTIES WIN32_EXECUTABLE ON)
+    endif()
     target_link_libraries(opensimfarm PRIVATE shell32 ole32) # the folder dialog for finding SimFarm
     # the program icon: the resource is compiled by the Windows resource compiler (MSVC, MinGW windres); a
     # toolchain without one names a command that turns the .rc into a COFF object for the linker (Zig: "zig rc /:output-format coff")
@@ -153,6 +156,7 @@ if(WIN32)
         target_link_libraries(opensimfarm PRIVATE SDL2::SDL2main)
         if(MINGW OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             target_link_libraries(opensimfarm PRIVATE shell32)
+            # SDL2main provides WinMain; need subsystem=windows for MinGW to use it
             target_link_options(opensimfarm PRIVATE -Wl,--subsystem,windows)
         endif()
     endif()

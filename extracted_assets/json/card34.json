@@ -1,0 +1,9 @@
+{
+  "raw_size": 323,
+  "raw_hex": "8642009000180086260018007800845001c80003000100842001c8000d00230084f000c8000e0021008768006000b0004d616368696e65727920496e666f726d6174696f6e008788007800f0004861727665737465727320617265207573656420746f20",
+  "strings": [
+    "Machinery Information",
+    "Harvesters are used to harvest crops from fields.  A trailer is required for harvesting and a truck is required to carry the harvest to a silo or the town.  Harvesters cost $400 new and occupy two (2) spaces in a structure.",
+    "rooster.voc"
+  ]
+}
