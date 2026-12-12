@@ -104,10 +104,62 @@ void Machines::Lift(Machine& m)
     m.SetFlags(m.Flags() & ~0x80);
 }
 
+// Another machine's picture on a cell, which makes a machine that has come to rest there undrawn (it would sit invisible on
+// top of the other one, unable to be clicked until the other moves).
+static bool MachineOn(const World& w, int x, int y)
+{
+    const MapCell& c = w.At(x, y);
+    const int o = c.overlay & 0x7FF;
+    return c.HasObject() && o >= 848 && o <= 911;
+}
+
 void Machines::Stamp(Machine& m)
 {
     const bool vertical = (m.Heading() & 7) == 0 || (m.Heading() & 7) == 4;
     const int n = Cells(m.Type());
+    if (Arrived(m))
+    {
+        // A machine that has come to rest where another machine already stands (two sent to the same place: a harvester and
+        // the one beside it, sent home) is moved to the nearest free ground and rests there, rather than being left undrawn.
+        auto footprintFree = [&](int px, int py, bool& anyMachine) {
+            anyMachine = false;
+            for (int k = 0; k < n; ++k)
+            {
+                const int x = px + (vertical ? 0 : k), y = py + (vertical ? k : 0);
+                if (!_s.world.In(x, y))
+                    return false;
+                const int id = _s.world.At(x, y).BaseTile();
+                if (_s.world.At(x, y).HasObject())
+                {
+                    if (!MachineOn(_s.world, x, y))
+                        return false;
+                    anyMachine = true;
+                }
+                else if (!IsRoad(id) && !IsGround(id))
+                    return false;
+            }
+            return true;
+        };
+        bool blocked;
+        if (footprintFree(m.X(), m.Y(), blocked) && blocked)
+            for (int r = 1; r <= 4; ++r)
+            {
+                bool found = false;
+                for (int dy = -r; dy <= r && !found; ++dy)
+                    for (int dx = -r; dx <= r && !found; ++dx)
+                    {
+                        bool other;
+                        if (std::max(std::abs(dx), std::abs(dy)) == r && footprintFree(m.X() + dx, m.Y() + dy, other) && !other)
+                        {
+                            m.SetPos(m.X() + dx, m.Y() + dy);
+                            m.SetTarget(m.X(), m.Y());
+                            found = true;
+                        }
+                    }
+                if (found)
+                    break;
+            }
+    }
     for (int k = 0; k < n; ++k)
     {
         const int x = m.X() + (vertical ? 0 : k), y = m.Y() + (vertical ? k : 0);
@@ -643,6 +695,23 @@ void Machines::Remove(int index)
             _s.SetPlotType(pc, pr, _s.PlotType(pc, pr) & ~(slot == 3 ? 0x20 : 0x40));
     }
     Lift(m);
+    // a stored machine keeps its index/type/picture in its barn/shed slot grid: clear those slots
+    // before dropping the stored flag, else a sold machine still appears in the building (F54a)
+    if (m.Flags() & 0x04)
+    {
+        const int st = BuildingAt(m.X(), m.Y());
+        if (st)
+        {
+            const size_t b = static_cast<size_t>(st) * 70;
+            for (int k = 0; k < 12; ++k)
+                if (Rd8(_s.structures, b + 0x3A + k) == index)
+                {
+                    Wr8(_s.structures, b + 0x3A + k, 0);
+                    Wr16(_s.structures, b + 0x22 + 2 * static_cast<size_t>(k), 0xFFFF);
+                    Wr16(_s.structures, b + 0x0A + 2 * static_cast<size_t>(k), 0xD9);
+                }
+        }
+    }
     m.SetFlags(0);
     _s.machineCount = std::max(0, _s.machineCount - 1);
     _sim.Puff(m.X(), m.Y());

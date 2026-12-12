@@ -472,7 +472,8 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
     if (tool == Tool::Bulldoze)
     {
         MapCell& c = s.world.At(cx, cy);
-        if (const int fi = sim.FieldIndexAt(cx, cy))
+        const int fi = sim.FieldIndexAt(cx, cy);
+        if (fi)
         {
             // the original asks "destroy this field?"; YES costs 25 and deletes it (param 1 = already answered)
             if (param == 1)
@@ -487,9 +488,68 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
         }
         if (const int st = sim.StructureAt(cx, cy))
         {
+            // if the building has stored contents (machines, seed, sprays, crops), ask for confirmation first,
+            // as the original does; YES destroys the building and everything inside for the bulldoze cost,
+            // with no refund
+            bool occupied = false;
+            const size_t sb = static_cast<size_t>(st) * 70;
+            for (int k = 0; k < 12 && !occupied; ++k)
+                if (Rd16(s.structures, sb + 0x22 + 2 * static_cast<size_t>(k)) != 0xFFFF)
+                    occupied = true;
+            if (occupied)
+            {
+                sim.AskBulldozeStructure(st);
+                return { true, "", "" };
+            }
             // a building is sold at its catalogue price and its ground restored
             const int64_t value = sim.RemoveStructure(st);
             return { true, "The building was sold for " + std::to_string(value) + ".", "bulldoze.voc" };
+        }
+        // orphaned building graphics: HasObject set but no structure record.
+        // a save's map cells and structure table can be out of sync (e.g. a
+        // building was removed incompletely). clear the orphaned cells like a
+        // building removal (no refund - there's no structure to sell).
+        if (c.HasObject() && (id == 217 || (id >= 440 && id <= 480)))
+        {
+            // only skip if there is actually a parked machine here
+            bool machineHere = false;
+            for (int i = 1; i < 127 && !machineHere; ++i)
+            {
+                Machine m(s.machines, i);
+                if (m.InUse() && m.Placed() && m.X() == cx && m.Y() == cy && m.Type() < 8)
+                    machineHere = true;
+            }
+            if (!machineHere)
+            {
+                if (!sim.Spend(-1, cost))
+                    return Refuse(Tr("Not enough money."));
+                c.base = static_cast<uint16_t>((c.base & 0x7000) | GroundTile(s, sim.SoilWetness(), cx, cy));
+                c.overlay &= 0xF800;
+                sim.Puff(cx, cy);
+                return { true, Tr("The building was removed."), "bulldoze.voc" };
+            }
+        }
+        // structure record exists but its in-use flag is cleared, or its map cells
+        // were restored to ground without clearing the record. find the structure
+        // covering this cell (even inactive records) and remove it entirely.
+        if (!c.HasObject())
+        {
+            for (int i = 1; i < 127; ++i)
+            {
+                const size_t b = static_cast<size_t>(i) * 70;
+                const int cat = Rd16(s.structures, b);
+                if (!(s.structures[b + 2] & 0x20) || cat < 0x40 || cat > 0x48)
+                    continue;
+                const int rec = 12 + cat - 0x40;
+                const int w = std::max(1, Rd8(s.catalog, static_cast<size_t>(rec) * 18 + 8));
+                const int h = std::max(1, Rd8(s.catalog, static_cast<size_t>(rec) * 18 + 9));
+                const int bx = s.structures[b + 4], by = s.structures[b + 5];
+                if (cx >= bx && cy >= by && cx < bx + w && cy < by + h)
+                {
+                    sim.RemoveStructure(i, false); // no refund: structure was inactive
+                    return { true, Tr("The building was removed."), "bulldoze.voc" };
+                }
+            }
         }
         if (c.HasObject())
         {
@@ -500,6 +560,8 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
                 for (int i = 1; i < 127; ++i)
                 {
                     Machine m(s.machines, i);
+                    if (m.InUse() && m.Placed() && m.X() == cx && m.Y() == cy && m.Type() < 8 && (m.Flags() & 0x0B))
+                        return Refuse(Tr("That machine is busy."));
                     if (m.InUse() && m.Placed() && m.X() == cx && m.Y() == cy && !(m.Flags() & 0x0B) && m.Type() < 8)
                     {
                         const int64_t value = s.CatalogPrice(m.Type()) >> (m.Wear() >> 6);
@@ -511,19 +573,33 @@ EditResult ApplyTool(GameState& s, Simulation& sim, Tool tool, int cx, int cy, i
                         return { true, "The machine was sold for " + std::to_string(value) + ".", "bulldoze.voc" };
                     }
                 }
-                return Refuse(Tr("That machine is busy."));
+                if (!sim.Spend(-1, cost))
+                    return Refuse(Tr("Not enough money."));
+                c.base = static_cast<uint16_t>((c.base & 0x7000) | GroundTile(s, sim.SoilWetness(), cx, cy));
+                c.overlay &= 0xF800;
+                sim.Puff(cx, cy);
+                return { true, Tr("The building was removed."), "bulldoze.voc" };
             }
             if (o < kHayTile || o > kHayTile + 4)
+            {
                 return Refuse(Tr("That cannot be bulldozed."));
+            }
         }
         else if (!(kPaved.Has(id) || kDirt.Has(id) || kFence.Has(id) || kGate.Has(id) || kDitchEmpty.Has(id) || kDitchFull.Has(id) ||
                    kValve.Has(id) || kTrees.Has(id) || kTrough.Has(id) || kRocks.Has(id) ||
                    // also the road bridges (family 128), the broken fence pieces 192 / 193 and the tiles 73 / 74, 113 / 114
                    // (seen live: 192, 193, 73, 113 and 172 each went for 25; user finding F33)
-                   id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114))
-            return Refuse();
+                   id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114 ||
+                   // building tile 217 = empty slot picture (open buildings without structure record)
+                   // building tiles 440-480 = closed building pictures (sheds/barns/silos without structure record)
+                   id == 217 || (id >= 440 && id <= 480)))
+            {
+                return Refuse();
+            }
         if (!sim.Spend(-1, cost))
+        {
             return Refuse(Tr("Not enough money."));
+        }
         if (const int it = sim.ItemAt(cx, cy, 300))
             sim.RemoveItem(it);
         if (const int it = sim.ItemAt(cx, cy, 299))
@@ -642,7 +718,8 @@ int ToolCellCost(const GameState& s, Tool tool, int cx, int cy)
             kPaved.Has(id) || kDirt.Has(id) || kFence.Has(id) || kGate.Has(id) ||
             kDitchEmpty.Has(id) || kDitchFull.Has(id) || kValve.Has(id) ||
             kTrees.Has(id) || kTrough.Has(id) || kRocks.Has(id) ||
-            id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114;
+            id == 172 || id == 173 || id == 192 || id == 193 || id == 73 || id == 74 || id == 113 || id == 114 ||
+            id == 217 || (id >= 440 && id <= 480);
         return hasTarget ? PurchasePrice(s, GetToolInfo(tool).cost) : 0;
     }
     if (c.HasObject())
