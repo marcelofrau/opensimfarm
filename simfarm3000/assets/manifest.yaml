@@ -1,8 +1,65 @@
 version: 1
 tile_size_px: [128, 64]
 
-# Procedural M1 starter art. No files from extracted_assets/ are referenced.
+# Hand-painted Warcraft III-style stylized 3D textures & detail cards.
+# No files from extracted_assets/ are referenced.
 sprites:
+  surface.asphalt: {path: "sprites/textures/asphalt.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.dirt_road: {path: "sprites/textures/dirt_road.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.shoulder: {path: "sprites/textures/shoulder.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.soil: {path: "sprites/textures/soil.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.plowed: {path: "sprites/textures/plowed.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.trees: {path: "sprites/textures/trees.png", size_px: [768, 512], anchor_px: [0, 0]}
+  surface.stone: {path: "sprites/textures/stone.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.wood: {path: "sprites/textures/wood.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.fur: {path: "sprites/textures/fur.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.feathers: {path: "sprites/textures/feathers.png", size_px: [256, 256], anchor_px: [0, 0]}
+  detail.grass_tuft: {path: "sprites/props/grass_tuft.png", size_px: [64, 36], anchor_px: [32, 36]}
+  detail.grass_reeds: {path: "sprites/props/grass_reeds.png", size_px: [64, 36], anchor_px: [32, 36]}
+  detail.grass_flowers: {path: "sprites/props/grass_flowers.png", size_px: [64, 36], anchor_px: [32, 36]}
+  effect.smoke: {path: "sprites/props/chimney_smoke.png", size_px: [32, 32], anchor_px: [16, 16]}
+  terrain.current: {path: "sprites/terrain/current.png", size_px: [256, 256], anchor_px: [128, 128]}
+  detail.leaf_sprig: {path: "sprites/props/leaf_sprig.png", size_px: [80, 48], anchor_px: [40, 24]}
+  building.farmhouse_front:
+    path: "sprites/buildings/farmhouse_front.png"
+    size_px: [256, 256]
+    anchor_px: [128, 256]
+  building.farmhouse_side:
+    path: "sprites/buildings/farmhouse_side.png"
+    size_px: [256, 256]
+    anchor_px: [128, 256]
+  building.farmhouse_roof:
+    path: "sprites/buildings/farmhouse_roof.png"
+    size_px: [256, 384]
+    anchor_px: [128, 384]
+  building.town_hall_front:
+    path: "sprites/buildings/town_hall_front.png"
+    size_px: [256, 256]
+    anchor_px: [128, 256]
+  building.town_hall_side:
+    path: "sprites/buildings/town_hall_side.png"
+    size_px: [256, 256]
+    anchor_px: [128, 256]
+  building.town_hall_roof:
+    path: "sprites/buildings/town_hall_roof.png"
+    size_px: [256, 384]
+    anchor_px: [128, 384]
+  prop.contact_shadow:
+    path: "sprites/props/shadow.png"
+    size_px: [48, 48]
+    anchor_px: [24, 24]
+  terrain.meadow:
+    path: "sprites/terrain/meadow.png"
+    size_px: [1024, 1024]
+    anchor_px: [512, 1024]
+  terrain.meadow_autumn:
+    path: "sprites/terrain/meadow_autumn.png"
+    size_px: [1024, 1024]
+    anchor_px: [512, 1024]
+  terrain.meadow_winter:
+    path: "sprites/terrain/meadow_winter.png"
+    size_px: [1024, 1024]
+    anchor_px: [512, 1024]
   terrain.grass_0:
     path: "sprites/terrain/grass_0.png"
     size_px: [128, 64]
@@ -60,6 +117,11 @@ sprites:
     footprint_cells: [1, 1]
   fence.wood:
     path: "sprites/props/fence_wood.png"
+    size_px: [128, 64]
+    anchor_px: [64, 64]
+    footprint_cells: [1, 1]
+  irrig.ditch:
+    path: "sprites/props/ditch.png"
     size_px: [128, 64]
     anchor_px: [64, 64]
     footprint_cells: [1, 1]
