@@ -1,10 +1,12 @@
+use crate::SimWorld;
 use bevy::camera::{CameraProjection, ScalingMode};
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseWheel};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use sf3k_sim::CellCoord;
 
 pub const ELEVATION_RAD: f32 = std::f32::consts::FRAC_PI_6;
-pub const ZOOM_STEPS: [f32; 4] = [1.0, 1.5, 2.25, 3.375];
+pub const ZOOM_STEPS: [f32; 9] = [0.10, 0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.375, 6.0];
 pub const BASE_VIEWPORT_HEIGHT: f32 = 24.0;
 
 #[derive(Debug, Clone, PartialEq, Resource)]
@@ -12,6 +14,8 @@ pub struct IsoCamera {
     /// Focus point on the ground plane, stored as (world x, world z).
     pub target: Vec2,
     pub yaw_steps: i32,
+    displayed_steps: f32,
+    orbiting: bool,
     pub zoom_index: usize,
     pub zoom: f32,
 }
@@ -21,8 +25,10 @@ impl Default for IsoCamera {
         Self {
             target: Vec2::new(47.5, 47.5),
             yaw_steps: 0,
-            zoom_index: 0,
-            zoom: ZOOM_STEPS[0],
+            displayed_steps: 0.0,
+            orbiting: false,
+            zoom_index: 4,
+            zoom: 1.0,
         }
     }
 }
@@ -33,7 +39,48 @@ impl IsoCamera {
     }
 
     pub fn yaw_radians(&self) -> f32 {
-        std::f32::consts::FRAC_PI_4 + self.yaw_steps as f32 * std::f32::consts::FRAC_PI_2
+        std::f32::consts::FRAC_PI_4 + self.displayed_steps * std::f32::consts::FRAC_PI_2
+    }
+
+    pub fn set_orbiting(&mut self, active: bool) {
+        if self.orbiting && !active {
+            // Smoothly settle onto the nearest clean 90-degree isometric heading when orbit stops.
+            self.yaw_steps = self.displayed_steps.round() as i32;
+        }
+        self.orbiting = active;
+    }
+
+    pub fn orbit_step(&mut self, delta_steps: f32) {
+        self.orbiting = true;
+        self.displayed_steps = (self.displayed_steps + delta_steps).rem_euclid(4.0);
+    }
+
+    fn ground_delta(&self, screen: Vec2) -> Vec2 {
+        let (sin, cos) = self.yaw_radians().sin_cos();
+        let depth = screen.y / ELEVATION_RAD.sin();
+        Vec2::new(screen.x * cos + depth * sin, -screen.x * sin + depth * cos)
+    }
+
+    fn pan(&mut self, screen: Vec2, map_size: Vec2) {
+        // Keep the focus on the map even at maximum zoom and during rotation.
+        self.target = (self.target + self.ground_delta(screen))
+            .clamp(Vec2::ZERO, (map_size - Vec2::ONE).max(Vec2::ZERO));
+    }
+
+    fn animate(&mut self, dt: f32) {
+        let blend = 1.0 - (-16.0 * dt).exp();
+        if !self.orbiting {
+            self.displayed_steps += (self.yaw_steps as f32 - self.displayed_steps) * blend;
+            if (self.displayed_steps - self.yaw_steps as f32).abs() < 0.001 {
+                self.displayed_steps = self.yaw_steps.rem_euclid(4) as f32;
+                self.yaw_steps = self.yaw_steps.rem_euclid(4);
+            }
+        }
+        let zoom = ZOOM_STEPS[self.zoom_index];
+        self.zoom += (zoom - self.zoom) * blend;
+        if (self.zoom - zoom).abs() < 0.0001 {
+            self.zoom = zoom;
+        }
     }
 
     pub fn transform(&self) -> Transform {
@@ -58,7 +105,7 @@ impl IsoCamera {
         let yaw = self.yaw_radians();
         let sin_e = ELEVATION_RAD.sin();
         let screen_x = dx * yaw.cos() - dz * yaw.sin();
-        let screen_y = -(dx * yaw.sin() * sin_e + dz * yaw.cos() * sin_e);
+        let screen_y = (dx * yaw.sin() + dz * yaw.cos()) * sin_e;
         viewport * 0.5 + Vec2::new(screen_x, screen_y) * scale
     }
 
@@ -74,20 +121,9 @@ impl IsoCamera {
             return None;
         }
         let scale = viewport.y / self.viewport_height();
-        let screen_x = (pixel.x - viewport.x * 0.5) / scale;
-        let screen_y = (pixel.y - viewport.y * 0.5) / scale;
-
-        let yaw = self.yaw_radians();
-        let sin_e = ELEVATION_RAD.sin();
-        let determinant = -sin_e;
-        if determinant.abs() < f32::EPSILON {
-            return None;
-        }
-        let dx = (screen_x * (-yaw.cos() * sin_e) - (-yaw.sin()) * screen_y) / determinant;
-        let dz = (yaw.cos() * screen_y - (-yaw.sin() * sin_e) * screen_x) / determinant;
-
-        let x = (self.target.x + dx).round();
-        let z = (self.target.y + dz).round();
+        let position = (self.target + self.ground_delta((pixel - viewport * 0.5) / scale)).round();
+        let x = position.x;
+        let z = position.y;
         if x < 0.0 || z < 0.0 {
             return None;
         }
@@ -100,7 +136,10 @@ impl IsoCamera {
     }
 }
 
-pub fn setup_camera(mut commands: Commands, camera: Res<IsoCamera>) {
+pub fn setup_camera(mut commands: Commands, mut camera: ResMut<IsoCamera>, world: Res<SimWorld>) {
+    let size = Vec2::new(world.0.grid.width() as f32, world.0.grid.height() as f32);
+    camera.target = (size - Vec2::ONE) * 0.5;
+    let clip_distance = (80.0 + size.length() * 0.5).max(200.0);
     commands.spawn((
         Camera3d::default(),
         camera.transform(),
@@ -109,8 +148,8 @@ pub fn setup_camera(mut commands: Commands, camera: Res<IsoCamera>) {
                 viewport_height: BASE_VIEWPORT_HEIGHT,
             },
             scale: 1.0 / camera.zoom,
-            near: -200.0,
-            far: 200.0,
+            near: -clip_distance,
+            far: clip_distance,
             ..OrthographicProjection::default_3d()
         }),
     ));
@@ -122,32 +161,18 @@ pub fn update_camera(
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     mut wheel: MessageReader<MouseWheel>,
-    windows: Query<&Window>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     time: Res<Time>,
+    world: Res<SimWorld>,
     mut rig: ResMut<IsoCamera>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<Camera3d>>,
 ) {
-    let speed = 14.0 / rig.zoom;
-    if keys.pressed(KeyCode::KeyW) {
-        rig.target.y -= speed * time.delta_secs();
-    }
-    if keys.pressed(KeyCode::KeyS) {
-        rig.target.y += speed * time.delta_secs();
-    }
-    if keys.pressed(KeyCode::KeyA) {
-        rig.target.x -= speed * time.delta_secs();
-    }
-    if keys.pressed(KeyCode::KeyD) {
-        rig.target.x += speed * time.delta_secs();
-    }
-    if mouse.pressed(MouseButton::Middle) {
-        rig.target.x -= motion.delta.x * 0.02 / rig.zoom;
-        rig.target.y -= motion.delta.y * 0.02 / rig.zoom;
-    }
     if keys.just_pressed(KeyCode::KeyQ) {
+        rig.set_orbiting(false);
         rig.yaw_steps -= 1;
     }
     if keys.just_pressed(KeyCode::KeyE) {
+        rig.set_orbiting(false);
         rig.yaw_steps += 1;
     }
     for scroll in wheel.read() {
@@ -157,14 +182,25 @@ pub fn update_camera(
             rig.zoom_index = rig.zoom_index.saturating_sub(1);
         }
     }
-    let target_zoom = ZOOM_STEPS[rig.zoom_index];
-    rig.zoom += (target_zoom - rig.zoom) * (time.delta_secs() * 10.0).min(1.0);
-
     let viewport = windows
         .iter()
         .next()
         .map(|window| Vec2::new(window.width(), window.height()))
         .unwrap_or(Vec2::new(1280.0, 720.0));
+    let dt = time.delta_secs();
+    rig.animate(dt);
+    let direction = Vec2::new(
+        u8::from(keys.pressed(KeyCode::KeyD)) as f32 - u8::from(keys.pressed(KeyCode::KeyA)) as f32,
+        u8::from(keys.pressed(KeyCode::KeyS)) as f32 - u8::from(keys.pressed(KeyCode::KeyW)) as f32,
+    );
+    let mut pan = direction.normalize_or_zero() * (14.0 * dt / rig.zoom);
+    if mouse.pressed(MouseButton::Middle) {
+        pan -= motion.delta * (rig.viewport_height() / viewport.y.max(1.0));
+    }
+    rig.pan(
+        pan,
+        Vec2::new(world.0.grid.width() as f32, world.0.grid.height() as f32),
+    );
     let transform = rig.transform();
     let scale = 1.0 / rig.zoom;
     for (mut camera_transform, mut projection) in cameras.iter_mut() {
@@ -180,6 +216,30 @@ pub fn update_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_map_fits_overview_and_picks_all_four_corners() {
+        let size = sf3k_sim::DEFAULT_MAP_SIZE;
+        let mut camera = IsoCamera {
+            target: Vec2::splat((size - 1) as f32 * 0.5),
+            zoom: ZOOM_STEPS[0],
+            ..default()
+        };
+        for yaw in [0.0, 0.5, 1.0, 2.0, 3.0] {
+            camera.displayed_steps = yaw;
+            for viewport in [Vec2::new(800.0, 600.0), Vec2::new(1280.0, 720.0)] {
+                for (x, y) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
+                    let cell = CellCoord::new(x, y);
+                    let pixel = camera.cell_to_screen(cell, viewport);
+                    assert!(pixel.cmpgt(Vec2::ZERO).all() && pixel.cmplt(viewport).all());
+                    assert_eq!(
+                        camera.screen_to_cell(pixel, viewport, size, size),
+                        Some(cell)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn center_pixel_picks_focus_cell() {
@@ -204,6 +264,7 @@ mod tests {
                         zoom_index,
                         zoom: *zoom,
                         yaw_steps,
+                        displayed_steps: yaw_steps as f32,
                         ..Default::default()
                     };
                     let cell = CellCoord::new(32, 61);
@@ -219,15 +280,77 @@ mod tests {
     }
 
     #[test]
+    fn picks_pixel_projected_by_render_camera_transform() {
+        let viewport = Vec2::new(1024.0, 768.0);
+        let cell = CellCoord::new(46, 45);
+        for displayed_steps in [0.0, 0.25, 0.5, 1.0, 2.0, 2.75, 3.0] {
+            let rig = IsoCamera {
+                displayed_steps,
+                ..Default::default()
+            };
+            let transform = rig.transform();
+            let position = Vec3::new(cell.x as f32, 0.0, cell.y as f32);
+            let view = transform.rotation.inverse() * (position - transform.translation);
+            let pixel =
+                viewport * 0.5 + Vec2::new(view.x, -view.y) * viewport.y / rig.viewport_height();
+            assert_eq!(rig.screen_to_cell(pixel, viewport, 96, 96), Some(cell));
+        }
+    }
+
+    #[test]
+    fn rotation_interpolates_and_pan_tracks_the_screen_axes() {
+        let mut rig = IsoCamera {
+            yaw_steps: -1,
+            ..default()
+        };
+        let original = rig.yaw_radians();
+        rig.animate(1.0 / 60.0);
+        assert!(rig.yaw_radians() < original);
+        assert!(rig.displayed_steps > -1.0);
+        let viewport = Vec2::new(800.0, 600.0);
+        let cell = CellCoord::new(48, 48);
+        let before = rig.cell_to_screen(cell, viewport);
+        rig.pan(Vec2::new(1.0, -1.0), Vec2::splat(96.0));
+        let moved = rig.cell_to_screen(cell, viewport) - before;
+        assert!((moved - Vec2::new(-25.0, 25.0)).length() < 0.01);
+        rig.pan(Vec2::splat(10_000.0), Vec2::splat(96.0));
+        assert!(rig.target.cmpge(Vec2::ZERO).all() && rig.target.cmple(Vec2::splat(95.0)).all());
+    }
+
+    #[test]
     fn outside_grid_is_rejected() {
         let camera = IsoCamera::default();
         let viewport = Vec2::new(1280.0, 720.0);
-        assert_eq!(camera.screen_to_cell(Vec2::new(-5000.0, -5000.0), viewport, 96, 96), None);
+        assert_eq!(
+            camera.screen_to_cell(Vec2::new(-5000.0, -5000.0), viewport, 96, 96),
+            None
+        );
     }
 
     #[test]
     fn elevation_gives_two_to_one_diamond() {
         let ratio = ELEVATION_RAD.sin().recip();
         assert!((ratio - 2.0).abs() < 0.001, "ratio {ratio}");
+    }
+
+    #[test]
+    fn auto_orbit_advances_smoothly_without_fighting_snap_animation() {
+        let mut rig = IsoCamera::default();
+        let mut prev = rig.yaw_radians();
+        for _ in 0..30 {
+            rig.orbit_step(0.01);
+            rig.animate(1.0 / 60.0);
+            let now = rig.yaw_radians();
+            assert!(
+                now > prev,
+                "orbit jittered backward: prev={prev} now={now}"
+            );
+            prev = now;
+        }
+        rig.set_orbiting(false);
+        for _ in 0..120 {
+            rig.animate(1.0 / 60.0);
+        }
+        assert!((rig.displayed_steps - rig.yaw_steps as f32).abs() < 0.002);
     }
 }

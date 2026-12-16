@@ -1,9 +1,10 @@
 use bevy::prelude::*;
+use bevy::window::{CursorLeft, PrimaryWindow, WindowFocused};
 use sf3k_sim::{
-    preview_command, BuildTool, CellCoord, SimCommand, ToolPreview, MAX_BULLDOZE_EXTENT,
+    BuildTool, CellCoord, MAX_BULLDOZE_EXTENT, SimCommand, ToolPreview, preview_command,
 };
 
-use crate::{HoveredCell, IsoCamera, PreviewMaterials, SimCommandIssued, SimWorld, TileMesh};
+use crate::{HoveredCell, IsoCamera, PreviewMaterials, SimCommandIssued, SimWorld};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Resource)]
 pub enum ActiveTool {
@@ -15,13 +16,16 @@ pub enum ActiveTool {
 }
 
 #[derive(Debug, Default, Resource)]
-pub struct DragState {
-    pub active: bool,
-    pub start: CellCoord,
-    pub current: CellCoord,
+pub struct DragState(Option<Drag>);
+
+#[derive(Debug, Clone, Copy)]
+struct Drag {
+    tool: ActiveTool,
+    start: CellCoord,
+    current: CellCoord,
 }
 
-#[derive(Debug, Default, Resource)]
+#[derive(Debug, Default, PartialEq, Eq, Resource)]
 pub struct CurrentPreview(pub ToolPreview);
 
 #[derive(Component)]
@@ -99,21 +103,28 @@ pub fn select_tool(keys: Res<ButtonInput<KeyCode>>, mut tool: ResMut<ActiveTool>
 
 pub fn update_hovered(
     camera: Res<IsoCamera>,
-    windows: Query<&Window>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     world: Res<SimWorld>,
     mut hovered: ResMut<HoveredCell>,
 ) {
-    let Some(window) = windows.iter().next() else {
-        return;
-    };
-    let viewport = Vec2::new(window.width(), window.height());
-    hovered.0 = window.cursor_position().and_then(|pixel| {
-        camera.screen_to_cell(pixel, viewport, world.0.grid.width(), world.0.grid.height())
+    let cell = windows.single().ok().and_then(|window| {
+        camera.screen_to_cell(
+            window.cursor_position()?,
+            Vec2::new(window.width(), window.height()),
+            world.0.grid.width(),
+            world.0.grid.height(),
+        )
     });
+    hovered.set_if_neq(HoveredCell(cell));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn drag_input(
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    window: Query<(Entity, &Window), With<PrimaryWindow>>,
+    mut focus_events: MessageReader<WindowFocused>,
+    mut cursor_left: MessageReader<CursorLeft>,
     hovered: Res<HoveredCell>,
     tool: Res<ActiveTool>,
     world: Res<SimWorld>,
@@ -121,56 +132,83 @@ pub fn drag_input(
     mut preview: ResMut<CurrentPreview>,
     mut commands: MessageWriter<SimCommandIssued>,
 ) {
-    if mouse.just_pressed(MouseButton::Left)
-        && let Some(cell) = hovered.0
-    {
-        drag.active = true;
-        drag.start = cell;
-        drag.current = cell;
-    }
+    let primary = window.single().ok();
+    let lost_focus = focus_events
+        .read()
+        .filter(|event| !event.focused && primary.is_some_and(|(entity, _)| entity == event.window))
+        .count()
+        != 0;
+    let left_window = cursor_left
+        .read()
+        .filter(|event| primary.is_some_and(|(entity, _)| entity == event.window))
+        .count()
+        != 0;
 
-    if drag.active
-        && let Some(cell) = hovered.0
-    {
-        drag.current = cell;
-        let command = command_for(*tool, drag.start, cell);
-        preview.0 = preview_command(&world.0, &command);
-    }
-
-    if mouse.just_released(MouseButton::Left) && drag.active {
-        let command = command_for(*tool, drag.start, drag.current);
-        if !preview.0.is_empty() {
-            commands.write(SimCommandIssued(command));
+    let cell = hovered.0.filter(|_| {
+        primary.is_some_and(|(_, window)| window.focused)
+            && !lost_focus
+            && !left_window
+            && !keys.just_pressed(KeyCode::Escape)
+            && drag.0.is_none_or(|active| active.tool == *tool)
+    });
+    if let Some(cell) = cell {
+        if mouse.just_released(MouseButton::Left) {
+            // Only commit the endpoint previewed before the release frame.
+            if let Some(active) = drag.0
+                && active.current == cell
+                && !preview.0.valid_cells.is_empty()
+            {
+                commands.write(SimCommandIssued(command_for(
+                    active.tool,
+                    active.start,
+                    cell,
+                )));
+            }
+        } else if mouse.pressed(MouseButton::Left) {
+            if mouse.just_pressed(MouseButton::Left) {
+                drag.0 = Some(Drag {
+                    tool: *tool,
+                    start: cell,
+                    current: cell,
+                });
+            }
+            if let Some(active) = &mut drag.0 {
+                active.current = cell;
+                let command = command_for(active.tool, active.start, cell);
+                preview.set_if_neq(CurrentPreview(preview_command(&world.0, &command)));
+                return;
+            }
         }
-        drag.active = false;
-        preview.0 = ToolPreview::default();
     }
+    drag.0 = None;
+    preview.set_if_neq(CurrentPreview::default());
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_preview(
     mut commands: Commands,
     preview: Res<CurrentPreview>,
     hovered: Res<HoveredCell>,
     materials: Res<PreviewMaterials>,
-    mesh: Res<TileMesh>,
     existing: Query<Entity, With<PreviewOverlay>>,
 ) {
+    if !preview.is_changed() && !hovered.is_changed() {
+        return;
+    }
     for entity in &existing {
         commands.entity(entity).despawn();
     }
-    let Some(mesh) = mesh.0.clone() else {
-        return;
-    };
+    let mesh = &materials.mesh;
 
     for cell in &preview.0.valid_cells {
-        overlay_entity(&mut commands, &mesh, materials.valid.clone(), *cell);
+        overlay_entity(&mut commands, mesh, materials.valid.clone(), *cell);
     }
     for cell in &preview.0.invalid_cells {
-        overlay_entity(&mut commands, &mesh, materials.invalid.clone(), *cell);
+        overlay_entity(&mut commands, mesh, materials.invalid.clone(), *cell);
     }
-    if let Some(cell) = hovered.0 {
-        overlay_entity(&mut commands, &mesh, materials.hover.clone(), cell);
+    if let Some(cell) = hovered.0
+        && preview.0.is_empty()
+    {
+        overlay_entity(&mut commands, mesh, materials.hover.clone(), cell);
     }
 }
 
@@ -183,14 +221,149 @@ fn overlay_entity(
     commands.spawn((
         Mesh3d(mesh.clone()),
         MeshMaterial3d(material),
-        Transform::from_xyz(cell.x as f32, 0.02, cell.y as f32),
+        Transform::from_xyz(cell.x as f32, 0.014, cell.y as f32),
         PreviewOverlay,
+        bevy::light::NotShadowCaster,
     ));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf3k_sim::{SimEvent, step};
+
+    fn drag_app(tool: ActiveTool) -> (App, Entity) {
+        let mut app = App::new();
+        app.insert_resource(tool)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<HoveredCell>()
+            .init_resource::<SimWorld>()
+            .init_resource::<DragState>()
+            .init_resource::<CurrentPreview>()
+            .add_message::<CursorLeft>()
+            .add_message::<WindowFocused>()
+            .add_message::<SimCommandIssued>()
+            .add_systems(Update, drag_input);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        (app, window)
+    }
+
+    fn press_and_drag(app: &mut App, start: CellCoord, end: CellCoord) {
+        app.world_mut().resource_mut::<HoveredCell>().0 = Some(start);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut().resource_mut::<HoveredCell>().0 = Some(end);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        app.update();
+    }
+
+    fn release(app: &mut App) -> Vec<SimCommand> {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<CurrentPreview>().0.is_empty());
+        app.world_mut()
+            .resource_mut::<Messages<SimCommandIssued>>()
+            .drain()
+            .map(|message| message.0)
+            .collect()
+    }
+
+    #[test]
+    fn release_commits_exactly_the_cells_previewed_while_held() {
+        for tool in [
+            ActiveTool::PavedRoad,
+            ActiveTool::Fence,
+            ActiveTool::Ditch,
+            ActiveTool::Bulldoze,
+        ] {
+            let a = CellCoord::new(5, 5);
+            let b = CellCoord::new(80, 80);
+            for (start, end) in [(a, b), (b, a)] {
+                let (mut app, _) = drag_app(tool);
+                let initial = app.world().resource::<SimWorld>().0.state_hash();
+                press_and_drag(&mut app, start, end);
+                assert_eq!(app.world().resource::<SimWorld>().0.state_hash(), initial);
+                assert!(
+                    app.world()
+                        .resource::<Messages<SimCommandIssued>>()
+                        .is_empty()
+                );
+                let preview = app.world().resource::<CurrentPreview>().0.clone();
+                let count = if tool == ActiveTool::Bulldoze {
+                    64 * 64
+                } else {
+                    151
+                };
+                assert_eq!(
+                    preview.valid_cells.len() + preview.invalid_cells.len(),
+                    count
+                );
+                assert!(!preview.valid_cells.is_empty());
+                let commands = release(&mut app);
+                assert_eq!(commands.len(), 1);
+                let mut world = app.world_mut().resource_mut::<SimWorld>();
+                let cells: Vec<_> = step(&mut world.0, &commands)
+                    .into_iter()
+                    .map(|event| match event {
+                        SimEvent::TileChanged { cell } => cell,
+                        other => panic!("unexpected event: {other:?}"),
+                    })
+                    .collect();
+                assert_eq!(cells, preview.valid_cells);
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted_drag_cannot_commit_on_release() {
+        for reason in [
+            "escape",
+            "focus",
+            "leave",
+            "off map",
+            "new tool",
+            "unseen endpoint",
+        ] {
+            let (mut app, window) = drag_app(ActiveTool::PavedRoad);
+            press_and_drag(&mut app, CellCoord::new(1, 1), CellCoord::new(3, 4));
+            let world = app.world_mut();
+            match reason {
+                "escape" => world
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::Escape),
+                "focus" => {
+                    world.write_message(WindowFocused {
+                        window,
+                        focused: false,
+                    });
+                    world.write_message(WindowFocused {
+                        window,
+                        focused: true,
+                    });
+                }
+                "leave" => {
+                    world.write_message(CursorLeft { window });
+                }
+                "off map" => world.resource_mut::<HoveredCell>().0 = None,
+                "new tool" => *world.resource_mut::<ActiveTool>() = ActiveTool::Fence,
+                "unseen endpoint" => {
+                    world.resource_mut::<HoveredCell>().0 = Some(CellCoord::new(5, 6));
+                }
+                _ => unreachable!(),
+            }
+            assert!(release(&mut app).is_empty(), "{reason}");
+        }
+    }
 
     #[test]
     fn l_path_goes_horizontal_then_vertical() {
@@ -218,6 +391,9 @@ mod tests {
         let (origin, size) = rect_bounds(CellCoord::new(90, 80), CellCoord::new(10, 20));
         assert_eq!(origin, CellCoord::new(10, 20));
         assert_eq!(size, UVec2::new(64, 61));
-        assert_eq!(rect_cells(CellCoord::new(3, 3), CellCoord::new(4, 4)).len(), 4);
+        assert_eq!(
+            rect_cells(CellCoord::new(3, 3), CellCoord::new(4, 4)).len(),
+            4
+        );
     }
 }
