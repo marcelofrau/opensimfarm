@@ -1,4 +1,4 @@
-use crate::{CellCoord, CellObject, OwnerId, Rng, TerrainKind, WorldState};
+use crate::{CellCoord, CellObject, Climate, OwnerId, PLOT_SIZE, Rng, TerrainKind, WorldState};
 
 pub const START_FARM_SIZE: u32 = 16;
 pub const TOWN_PLOT_SIZE: u32 = 8;
@@ -17,7 +17,12 @@ pub struct WorldGen {
 
 impl WorldGen {
     pub fn generate(self) -> WorldState {
+        self.generate_in_climate(Climate::default())
+    }
+
+    pub fn generate_in_climate(self, climate: Climate) -> WorldState {
         let mut world = WorldState::new(self.seed);
+        world.climate = climate;
         let width = world.grid.width();
         let height = world.grid.height();
 
@@ -33,8 +38,8 @@ impl WorldGen {
                 continue;
             }
             match rng.below(1000) {
-                0..=7 => world.grid.set_terrain(cell, TerrainKind::Tree),
-                8..=11 => world.grid.set_terrain(cell, TerrainKind::Rock),
+                0..=7 => world.grid.set_object(cell, Some(CellObject::Tree)),
+                8..=11 => world.grid.set_object(cell, Some(CellObject::Rock)),
                 _ => {}
             }
         }
@@ -45,21 +50,42 @@ impl WorldGen {
             for x in farm_x..farm_x + START_FARM_SIZE {
                 let cell = CellCoord::new(x, y);
                 world.grid.set_terrain(cell, TerrainKind::BareSoil);
+                world.grid.set_object(cell, None);
                 world.grid.set_owner(cell, OwnerId::Player);
                 world.grid.set_moisture(cell, 128);
             }
         }
 
-        let homestead = CellCoord::new(farm_x, farm_y);
+        let homestead = CellCoord::new(farm_x + 3, farm_y + 3);
         world
             .grid
             .set_object(homestead, Some(CellObject::Building(0)));
 
-        let town_x = farm_x + START_FARM_SIZE;
+        // Keep the fence off the cultivable cells, with room before the town plot.
+        let fence_east = farm_x + START_FARM_SIZE;
+        let fence_south = farm_y + START_FARM_SIZE;
+        let fence = (farm_x - 1..=fence_east)
+            .flat_map(|x| {
+                [
+                    CellCoord::new(x, farm_y - 1),
+                    CellCoord::new(x, fence_south),
+                ]
+            })
+            .chain(
+                (farm_y..fence_south)
+                    .flat_map(|y| [CellCoord::new(farm_x - 1, y), CellCoord::new(fence_east, y)]),
+            );
+        for cell in fence {
+            world.grid.set_terrain(cell, TerrainKind::Grass);
+            world.grid.set_object(cell, Some(CellObject::Fence));
+        }
+
+        let town_x = fence_east + PLOT_SIZE;
         for y in farm_y..farm_y + TOWN_PLOT_SIZE {
             for x in town_x..town_x + TOWN_PLOT_SIZE {
                 let cell = CellCoord::new(x, y);
                 world.grid.set_terrain(cell, TerrainKind::Grass);
+                world.grid.set_object(cell, None);
                 world.grid.set_owner(cell, OwnerId::Town);
             }
         }
@@ -68,12 +94,38 @@ impl WorldGen {
             .grid
             .set_object(town_hall, Some(CellObject::Building(1)));
 
+        plant_groves(&mut world, &mut rng);
         world
     }
 }
 
 fn collect_cells(world: &WorldState) -> Vec<CellCoord> {
     world.grid.cells().collect()
+}
+
+fn plant_groves(world: &mut WorldState, rng: &mut Rng) {
+    let width = world.grid.width();
+    let height = world.grid.height();
+    let groves: Vec<_> = (0..60)
+        .map(|_| {
+            let x = rng.below(u64::from(width)) as u32;
+            let y = rng.below(u64::from(height)) as u32;
+            let radius = 6 + rng.below(5) as u32;
+            (x, y, radius.pow(2))
+        })
+        .collect();
+    for cell in collect_cells(world) {
+        if world.grid.ground(cell) == TerrainKind::Grass
+            && world.grid.owner(cell) == OwnerId::Unowned
+            && world.grid.feature(cell).is_none()
+            && groves.iter().any(|&(x, y, radius_squared)| {
+                cell.x.abs_diff(x).pow(2) + cell.y.abs_diff(y).pow(2) <= radius_squared
+            })
+            && rng.below(8) == 0
+        {
+            world.grid.set_object(cell, Some(CellObject::Tree));
+        }
+    }
 }
 
 fn carve_pond(world: &mut WorldState, origin: CellCoord, width: u32, height: u32) {
@@ -106,17 +158,17 @@ fn carve_river(world: &mut WorldState, rng: &mut Rng) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DEFAULT_MAP_SIZE;
 
     #[test]
-    fn default_grid_is_ninety_six_by_ninety_six() {
+    fn new_maps_have_four_times_the_original_area() {
         let world = WorldGen {
             seed: 1,
             style: TerrainStyle::Flat,
         }
         .generate();
-        assert_eq!(world.grid.width(), DEFAULT_MAP_SIZE);
-        assert_eq!(world.grid.height(), DEFAULT_MAP_SIZE);
+        assert_eq!((world.width, world.height), (192, 192));
+        assert_eq!((world.grid.width(), world.grid.height()), (192, 192));
+        assert_eq!(world.grid.cells().count(), 4 * 96 * 96);
     }
 
     #[test]
@@ -141,6 +193,72 @@ mod tests {
     }
 
     #[test]
+    fn fenced_farm_starts_with_three_usable_plots_and_room_to_expand() {
+        use crate::{
+            BuildTool, FieldBounds, LAND_PRICE, PlotCoord, SimCommand, preview_command, step,
+        };
+        for style in [TerrainStyle::Flat, TerrainStyle::Rolling] {
+            let mut world = WorldGen { seed: 1, style }.generate();
+            let origin = (world.width - START_FARM_SIZE) / 2;
+            let plot = origin / PLOT_SIZE;
+            let homestead = CellCoord::new(origin + 3, origin + 3);
+            assert_eq!(world.grid.owner(homestead), OwnerId::Player);
+            assert_eq!(world.grid.feature(homestead), Some(CellObject::Building(0)));
+            let yard = CellCoord::new(origin, origin);
+            let adjacent_plot = CellCoord::new(origin + PLOT_SIZE, origin);
+            let road = SimCommand::BuildPath {
+                tool: BuildTool::PavedRoad,
+                cells: vec![yard, adjacent_plot],
+            };
+            let preview = preview_command(&world, &road);
+            assert_eq!(preview.valid_cells, [adjacent_plot]);
+            assert_eq!(preview.invalid_cells, [yard]);
+            let blocked_road = SimCommand::BuildPath {
+                tool: BuildTool::PavedRoad,
+                cells: vec![yard],
+            };
+            assert!(step(&mut world, &[blocked_road]).is_empty());
+            let demolition = SimCommand::Bulldoze {
+                origin: homestead,
+                size: [1, 1].into(),
+            };
+            assert_eq!(
+                preview_command(&world, &demolition).invalid_cells,
+                [homestead]
+            );
+            assert!(step(&mut world, &[demolition]).is_empty());
+
+            let edge = origin + START_FARM_SIZE;
+            for y in origin - 1..=edge {
+                for x in origin - 1..=edge {
+                    if x == origin - 1 || x == edge || y == origin - 1 || y == edge {
+                        assert_eq!(
+                            world.grid.feature(CellCoord::new(x, y)),
+                            Some(CellObject::Fence)
+                        );
+                    }
+                }
+            }
+            for (dx, dy) in [(1, 0), (0, 1), (1, 1)] {
+                let bounds = FieldBounds::standard_plot(PlotCoord::new(plot + dx, plot + dy));
+                assert_eq!(
+                    preview_command(&world, &SimCommand::CreateField { bounds })
+                        .valid_cells
+                        .len(),
+                    64,
+                );
+                step(&mut world, &[SimCommand::CreateField { bounds }]);
+            }
+            assert_eq!(world.fields().len(), 3);
+            world.cash = LAND_PRICE;
+            let buy = SimCommand::BuyLand {
+                plot: PlotCoord::new(plot + 2, plot),
+            };
+            assert_eq!(preview_command(&world, &buy).valid_cells.len(), 64);
+        }
+    }
+
+    #[test]
     fn water_exists_in_both_styles() {
         for style in [TerrainStyle::Flat, TerrainStyle::Rolling] {
             let world = WorldGen { seed: 3, style }.generate();
@@ -162,5 +280,26 @@ mod tests {
             generator.generate().state_hash(),
             generator.generate().state_hash()
         );
+    }
+
+    #[test]
+    fn groves_add_trees_without_covering_water_or_settlements() {
+        for style in [TerrainStyle::Flat, TerrainStyle::Rolling] {
+            let world = WorldGen { seed: 1, style }.generate();
+            let trees: Vec<_> = world
+                .grid
+                .cells()
+                .filter(|&cell| world.grid.feature(cell) == Some(CellObject::Tree))
+                .collect();
+            assert!(
+                (880..1920).contains(&trees.len()),
+                "{style:?}: {}",
+                trees.len()
+            );
+            assert!(trees.into_iter().all(|cell| {
+                world.grid.ground(cell) == TerrainKind::Grass
+                    && world.grid.owner(cell) == OwnerId::Unowned
+            }));
+        }
     }
 }

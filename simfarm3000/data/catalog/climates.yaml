@@ -1,11 +1,19 @@
-# M0 schema. 240-week weather tables land in M2.
+# Original balance. Seasons: winter, spring, summer, autumn.
 version: 1
 entries:
   - id: temperate
     name: Temperate / Heartland
+    temperature_f: [37, 59, 80, 57]
+    rain_chance_pct: [27, 38, 29, 33]
   - id: arid
     name: Arid / Southwest
+    temperature_f: [52, 72, 96, 74]
+    rain_chance_pct: [15, 11, 17, 12]
   - id: northern
     name: Northern / Cold
+    temperature_f: [19, 44, 67, 39]
+    rain_chance_pct: [25, 33, 36, 34]
   - id: humid
     name: Humid / Coastal
+    temperature_f: [49, 65, 85, 68]
+    rain_chance_pct: [42, 46, 58, 45]

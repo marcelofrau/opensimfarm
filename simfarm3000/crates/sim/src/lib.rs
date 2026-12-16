@@ -1,11 +1,21 @@
+mod agronomy;
+mod calendar;
 pub mod coords;
-pub mod grid;
-pub mod rng;
+mod crops;
+mod grid;
+mod irrigation;
+mod rng;
+mod weather;
 pub mod world;
 pub mod worldgen;
 
+pub use agronomy::*;
+pub use calendar::*;
 pub use coords::*;
+pub use crops::{CornStage, CropBalance, CropDefinition, CropLifecycle, crop_catalog};
 pub use grid::*;
+pub use irrigation::*;
 pub use rng::*;
+pub use weather::*;
 pub use world::*;
 pub use worldgen::*;

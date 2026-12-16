@@ -1,11 +1,99 @@
-# M0 schema. Full 24-crop balance table lands in M2.
+# Original balance per 8x8 field, separate from the classic game's crop data.
 version: 1
 entries:
   - id: corn
     name: Corn
+    lifecycle: annual
+    balance: {seed_price: 80, base_temperature_f: 50, weekly_heat_min: 35, moisture_min: 25, harvest_units: 64, unit_price: 4}
   - id: wheat
     name: Wheat
+    lifecycle: annual
+    balance: {seed_price: 65, base_temperature_f: 40, weekly_heat_min: 28, moisture_min: 18, harvest_units: 56, unit_price: 4}
+  - id: barley
+    name: Barley
+    lifecycle: annual
+    balance: {seed_price: 62, base_temperature_f: 39, weekly_heat_min: 28, moisture_min: 21, harvest_units: 54, unit_price: 4}
+  - id: potatoes
+    name: Potatoes
+    lifecycle: annual
+    balance: {seed_price: 110, base_temperature_f: 43, weekly_heat_min: 35, moisture_min: 36, harvest_units: 80, unit_price: 5}
+  - id: oats
+    name: Oats
+    lifecycle: annual
+    balance: {seed_price: 60, base_temperature_f: 38, weekly_heat_min: 24, moisture_min: 24, harvest_units: 52, unit_price: 4}
+  - id: rice
+    name: Rice
+    lifecycle: annual
+    balance: {seed_price: 100, base_temperature_f: 55, weekly_heat_min: 42, moisture_min: 75, harvest_units: 85, unit_price: 5}
+  - id: sorghum
+    name: Sorghum
+    lifecycle: annual
+    balance: {seed_price: 70, base_temperature_f: 56, weekly_heat_min: 42, moisture_min: 15, harvest_units: 58, unit_price: 4}
   - id: soybeans
     name: Soybeans
+    lifecycle: annual
+    balance: {seed_price: 85, base_temperature_f: 50, weekly_heat_min: 35, moisture_min: 28, harvest_units: 54, unit_price: 5}
+  - id: cotton
+    name: Cotton
+    lifecycle: annual
+    balance: {seed_price: 120, base_temperature_f: 58, weekly_heat_min: 48, moisture_min: 31, harvest_units: 48, unit_price: 8}
+  - id: onions
+    name: Onions
+    lifecycle: annual
+    balance: {seed_price: 90, base_temperature_f: 42, weekly_heat_min: 32, moisture_min: 31, harvest_units: 66, unit_price: 5}
+  - id: tomatoes
+    name: Tomatoes
+    lifecycle: annual
+    balance: {seed_price: 115, base_temperature_f: 53, weekly_heat_min: 42, moisture_min: 44, harvest_units: 72, unit_price: 6}
+  - id: lettuce
+    name: Lettuce
+    lifecycle: annual
+    balance: {seed_price: 75, base_temperature_f: 40, weekly_heat_min: 24, moisture_min: 40, harvest_units: 56, unit_price: 5}
+  - id: carrots
+    name: Carrots
+    lifecycle: annual
+    balance: {seed_price: 78, base_temperature_f: 42, weekly_heat_min: 28, moisture_min: 32, harvest_units: 64, unit_price: 5}
+  - id: strawberries
+    name: Strawberries
+    lifecycle: perennial
+    balance: {seed_price: 185, base_temperature_f: 44, weekly_heat_min: 30, moisture_min: 42, harvest_units: 42, unit_price: 8}
+  - id: sugar_beets
+    name: Sugar Beets
+    lifecycle: annual
+    balance: {seed_price: 95, base_temperature_f: 43, weekly_heat_min: 34, moisture_min: 35, harvest_units: 72, unit_price: 5}
+  - id: peanuts
+    name: Peanuts
+    lifecycle: annual
+    balance: {seed_price: 92, base_temperature_f: 55, weekly_heat_min: 42, moisture_min: 26, harvest_units: 52, unit_price: 6}
+  - id: gladiolus
+    name: Gladiolus
+    lifecycle: annual
+    balance: {seed_price: 135, base_temperature_f: 51, weekly_heat_min: 39, moisture_min: 38, harvest_units: 42, unit_price: 10}
+  - id: sweet_corn
+    name: Sweet Corn
+    lifecycle: annual
+    balance: {seed_price: 93, base_temperature_f: 50, weekly_heat_min: 37, moisture_min: 31, harvest_units: 62, unit_price: 5}
+  - id: tobacco
+    name: Tobacco
+    lifecycle: annual
+    balance: {seed_price: 127, base_temperature_f: 54, weekly_heat_min: 42, moisture_min: 38, harvest_units: 44, unit_price: 9}
+  - id: sunflowers
+    name: Sunflowers
+    lifecycle: annual
+    balance: {seed_price: 82, base_temperature_f: 48, weekly_heat_min: 35, moisture_min: 19, harvest_units: 58, unit_price: 5}
+  - id: grapes
+    name: Grapes
+    lifecycle: perennial
+    balance: {seed_price: 220, base_temperature_f: 50, weekly_heat_min: 37, moisture_min: 27, harvest_units: 52, unit_price: 8}
   - id: oranges
     name: Oranges
+    lifecycle: perennial
+    balance: {seed_price: 245, base_temperature_f: 55, weekly_heat_min: 42, moisture_min: 39, harvest_units: 62, unit_price: 7}
+  - id: almonds
+    name: Almonds
+    lifecycle: perennial
+    balance: {seed_price: 240, base_temperature_f: 47, weekly_heat_min: 35, moisture_min: 23, harvest_units: 44, unit_price: 9}
+  - id: apples
+    name: Apples
+    lifecycle: perennial
+    balance: {seed_price: 230, base_temperature_f: 42, weekly_heat_min: 30, moisture_min: 34, harvest_units: 64, unit_price: 7}

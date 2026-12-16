@@ -36,6 +36,13 @@ pub enum CellObject {
     HayPile,
     Building(u32),
     CropTile(FieldId),
+    // Keep old variant indices stable for the v1 save codec.
+    PavedRoad,
+    DirtRoad,
+    Tree,
+    Rock,
+    Pump,
+    ClosedValve,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,14 +80,31 @@ impl WorldGrid {
         self.height
     }
 
+    pub(crate) fn has_dimensions(&self, width: u32, height: u32) -> bool {
+        self.width == width
+            && self.height == height
+            && (width as usize)
+                .checked_mul(height as usize)
+                .is_some_and(|len| {
+                    [
+                        self.terrain.len(),
+                        self.elevation.len(),
+                        self.moisture.len(),
+                        self.owner.len(),
+                        self.object.len(),
+                        self.field_id.len(),
+                    ]
+                    .into_iter()
+                    .all(|layer| layer == len)
+                })
+    }
+
     pub fn in_bounds(&self, cell: CellCoord) -> bool {
         cell.in_bounds(self.width, self.height)
     }
 
     pub fn cells(&self) -> impl Iterator<Item = CellCoord> + '_ {
-        (0..self.height).flat_map(move |y| {
-            (0..self.width).map(move |x| CellCoord::new(x, y))
-        })
+        (0..self.height).flat_map(move |y| (0..self.width).map(move |x| CellCoord::new(x, y)))
     }
 
     fn index(&self, cell: CellCoord) -> usize {
@@ -95,6 +119,30 @@ impl WorldGrid {
     pub fn set_terrain(&mut self, cell: CellCoord, kind: TerrainKind) {
         let i = self.index(cell);
         self.terrain[i] = kind;
+    }
+
+    /// The surface beneath infrastructure and props, including old v1 maps.
+    pub fn ground(&self, cell: CellCoord) -> TerrainKind {
+        match self.terrain(cell) {
+            TerrainKind::PavedRoad
+            | TerrainKind::DirtRoad
+            | TerrainKind::Tree
+            | TerrainKind::Rock => TerrainKind::Grass,
+            TerrainKind::Bridge => TerrainKind::Water,
+            ground => ground,
+        }
+    }
+
+    pub fn feature(&self, cell: CellCoord) -> Option<CellObject> {
+        self.object(cell)
+            .clone()
+            .or_else(|| match self.terrain(cell) {
+                TerrainKind::PavedRoad | TerrainKind::Bridge => Some(CellObject::PavedRoad),
+                TerrainKind::DirtRoad => Some(CellObject::DirtRoad),
+                TerrainKind::Tree => Some(CellObject::Tree),
+                TerrainKind::Rock => Some(CellObject::Rock),
+                _ => None,
+            })
     }
 
     pub fn elevation(&self, cell: CellCoord) -> i8 {

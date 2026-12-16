@@ -2,7 +2,7 @@ use glam::UVec2;
 use serde::{Deserialize, Serialize};
 
 pub const PLOT_SIZE: u32 = 8;
-pub const DEFAULT_MAP_SIZE: u32 = 96;
+pub const DEFAULT_MAP_SIZE: u32 = 192;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CellCoord {
@@ -61,8 +61,8 @@ impl FieldBounds {
     pub fn contains(self, cell: CellCoord) -> bool {
         cell.x >= self.origin.x
             && cell.y >= self.origin.y
-            && cell.x < self.origin.x + self.size.x
-            && cell.y < self.origin.y + self.size.y
+            && cell.x - self.origin.x < self.size.x
+            && cell.y - self.origin.y < self.size.y
     }
 
     pub fn area(self) -> u32 {
@@ -83,8 +83,8 @@ impl FieldBounds {
         self.size.x > 0
             && self.size.y > 0
             && self.origin.in_bounds(width, height)
-            && self.origin.x + self.size.x <= width
-            && self.origin.y + self.size.y <= height
+            && self.size.x <= width - self.origin.x
+            && self.size.y <= height - self.origin.y
     }
 }
 
