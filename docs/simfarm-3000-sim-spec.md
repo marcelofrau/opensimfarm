@@ -11,17 +11,16 @@ Every rule below was audited directly against the OpenSimFarm source tree. Use t
 ## 1. World Map, Grid Layers & Land Ownership
 
 ### Dimensions & Grid Layers
-- **Default map size**: `96×96` cells (`12×12` plots of `8×8` cells).
-- **Large/scenario map size**: `112×112` cells (`14×14` plots of `8×8` cells).
-- **Starting farm**: `16×16` cells (`2×2` plots), containing the homestead plot.
-- **Buyable land lot**: `16×16` cells (`2×2` plots) at **`$9,000`** per purchase.
+- **Default map size**: `192×192` cells (`24×24` plots of `8×8` cells). Existing saves keep their stored dimensions.
+- **Starting farm**: `16×16` owned cells (`2×2` plots). The homestead sits inside one plot, leaving three full `8×8` field sites. A continuous one-cell fence ring surrounds the owned area without claiming adjacent plots.
+- **Buyable land lot**: one `8×8` plot at **`$9,000`** in the Rust balance. `Simulation::BuyPlot` in `engine/src/game/Simulation.cpp` marks 64 cells and calls `PlotLandValue` for pricing. The footprint follows the oracle; the fixed Rust price is a balance decision.
   - *Rule*: Starting farm size and purchasable lot size are separate config values; do not alter lot size unless explicitly requested.
 - **Cell layers** (`crates/sim::WorldGrid`, flat `Vec` indexed by `y * width + x` for cache locality):
-  1. `terrain: TerrainKind` (grass, bare soil, plowed soil, water, dry riverbed, road paved/dirt, bridge, rock, tree).
-  2. `elevation: i8` (0 = flat sea/base level; used for SC3000 slopes & water flow).
-  3. `water_reach: bool` / `moisture: u8` (0..255, updated by weather + irrigation BFS).
+  1. `terrain: TerrainKind` (grass, bare soil, plowed soil, water, dry riverbed, road paved/dirt, bridge, rock, tree; `ground(cell)` separates underlying ground from legacy v1 road/rock/tree/bridge terrain values).
+  2. `elevation: i8` (0 = flat sea/base level; used for future slopes & water flow).
+  3. `moisture: u8` (`0..255`, updated daily by climate rain/evaporation and irrigation reach; reach is computed dynamically via BFS in `WorldGrid::irrigated_channels()`, not stored as a separate `water_reach` layer).
   4. `owner: OwnerId` (`Unowned`, `Player`, `Town`).
-  5. `object: Option<CellObject>` (fence, gate, broken fence, ditch, valve, water trough, hay pile, crop tile, building footprint ref).
+  5. `object: Option<CellObject>` (`Fence`, `Gate`, `BrokenFence`, `Ditch`, `Valve`, `WaterTrough`, `HayPile`, `Building(u32)`, `CropTile(FieldId)`, plus appended `PavedRoad`, `DirtRoad`, `Tree`, `Rock`, `Pump`, `ClosedValve` keeping v1 codec indices intact).
   6. `field_id: Option<FieldId>` (back-reference to owning field).
 
 ---
@@ -32,7 +31,7 @@ In OpenSimFarm, `8` (`>> 3`, `& 7`, `* 8`) is hardcoded across ownership, fields
 
 | System | OpenSimFarm 8×8 Assumption | M1–M4 SimFarm 3000 Representation | M5 Unlock Behaviour |
 | --- | --- | --- | --- |
-| Land ownership | `plot = (x >> 3, y >> 3)` | `owner` stored per-cell (stamped in 16×16 lots on buy) | Already per-cell; supports arbitrary parcel shapes |
+| Land ownership | `plot = (x >> 3, y >> 3)` | `owner` stored per-cell (stamp one 8×8 plot on buy) | Keep purchase size independent of field size |
 | Fields | Fixed 8×8 (`max 97` fields) | `Field { id, bounds: FieldBounds, ... }` where `FieldBounds` defaults to `8×8` | Allow drag-selected `w×h` rectangles (`4×4` to `16×16`) inside owned land |
 | Irrigation | Pump + ditches propagate across 8×8 field edges | BFS moisture from water sources/pumps along connected ditches/valves into adjacent `FieldBounds` | Works on any `FieldBounds` automatically |
 | Windbreak exposure | Counts trees in 2-cell border around `field + 2` | Border-cell iterator over `field.bounds.expanded(2)` | Scales threshold proportionally to perimeter length |
@@ -46,7 +45,7 @@ In OpenSimFarm, `8` (`>> 3`, `& 7`, `* 8`) is hardcoded across ownership, fields
 ## 3. Calendar, Simulation Cadence & Speeds
 
 - **Base simulation tick**: 50 Hz logical clock (or fixed `1/50s` step in `FixedUpdate`).
-- **Speed presets**:
+- **Speed presets** (counts below are animal/traffic periods on the unscaled clock, **not** ticks per day):
   - `Paused` (0 ticks/frame)
   - `Slow` (1 tick per 32-step traffic cadence)
   - `Normal` (16-step traffic cadence)
@@ -55,10 +54,10 @@ In OpenSimFarm, `8` (`>> 3`, `& 7`, `* 8`) is hardcoded across ownership, fields
 - **Calendar structure**:
   - `7 days / week`, `4 weeks / month`, `12 months / year` (48 weeks / 336 days per year, matching classic SimFarm rhythm).
   - **Odd-day ticks**: Livestock food/water needs increment on odd days.
-  - **Daily ticks**: Crop growth, soil moisture/evaporation, weather progression, frost/drought/windstorm damage.
+  - **Daily ticks**: Field counters, soil moisture/evaporation, weather progression, frost/drought/windstorm damage. `Simulation::TimerTick` gates `WeeklyGrowth` on growing state and matching field phase/week; do not increment the growth stage every day. *(Current Rust baseline in `WorldState::update_field_moisture` checks weekly corn growth when `day.is_multiple_of(DAYS_PER_WEEK)` at least 7 days after planting; per-field phase/week gating matching `Simulation::TimerTick` is a 2F parity target.)*
   - **Weekly ticks**: Machine usage wear, livestock aging & pregnancy progression, road car spawn, town pot growth, mood music evaluation.
   - **Monthly ticks**: Livestock conception check, loan interest, AutoPlayer land purchase, market price update.
-  - **Annual ticks**: Property/income taxes, Farm Bureau evaluation, homestead tier upgrade check, July Rodeo, October Fair.
+  - **Annual ticks**: Property/income taxes, Farm Bureau evaluation, homestead tier upgrade check. July Rodeo and October Fair belong to their calendar months.
 
 ---
 
@@ -72,15 +71,16 @@ In OpenSimFarm, `8` (`>> 3`, `& 7`, `* 8`) is hardcoded across ownership, fields
 - **Weather state**:
   - `temperature_f: i16` (affects crop growth, frost `< 32°F`, unsheltered animal stress `< 32°F` or `> 95°F`)
   - `rain_class: u8` (0 = dry, 1..3 = light/moderate, `> 3` = heavy rain + `thunder` SFX)
-  - `wetness: u8` (ends drought when `>= 3`)
+  - `wetness: u8` (ends drought when `>= 3`; planned for 2F / M4 — `Weather` in `crates/sim/src/weather.rs` currently models `temperature_f`, `rain_class`, and `wind_mph`)
   - `wind_mph: u8` (`>= 35` triggers windstorm; `> 70` triggers tornado)
-- **Forecast window**: Pre-generated deterministic lookahead queue so the Weather HUD panel displays accurate multi-week forecasts.
+- **Forecast window**: Look up any future day from the world seed and day index without consuming the gameplay RNG. The four profiles contain original seasonal parameters. New games use Heartland until region selection is exposed.
+- **First irrigation pass**: A pump touching water feeds connected ditches and open valves. Closed valves block flow. A field gains moisture if a full channel touches its border. Rain and temperature also affect moisture at the day boundary. Pressure loss and split-flow arithmetic from the original are outside this pass.
 
 ---
 
 ## 5. Crops Catalog & Lifecycle (24 Crops)
 
-All 24 SimFarm crops are defined in `data/catalog/crops.yaml`:
+`data/catalog/crops.yaml` defines the 24 crops and their provisional balance. The simulator currently runs the corn lifecycle; `sf3k-cli crops` lists all definitions. The [DOS crop parity audit](simfarm-3000-crop-parity.md) and [crop parity plan](../tasks/plan.md#paridade-agrícola-com-opensimfarm) cover the classic `.CRP` parameters, weather and irrigation, nutrient depletion, treatments, quality, and regrowth. Note the open 2F catalog decision documented in [simfarm-3000-crop-parity.md](simfarm-3000-crop-parity.md): the DOS install has `SWEET.CRP` (`Sweet Potato`, annual) instead of `sweet_corn`, and treats `STRAWBER.CRP` (`strawberries`) as annual rather than perennial.
 
 | # | ID | Name | Type | Notes |
 | --- | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ All 24 SimFarm crops are defined in `data/catalog/crops.yaml`:
 ### Crop & Field Mechanics
 - **Growth stages**: `0` (sown/seedling), `1` (sprout), `2` (growing), `3` (mature/flowering), `4` (ripe/ready to harvest), plus `withered/dead` visual state.
 - **Field nutrients**: Three nutrient channels (`N`, `P`, `K`, each `0..=255`, mirroring OpenSimFarm `+0x1B/+0x1C/+0x1D`). Applying fertilizer sets/adds up to `255`.
-- **Field problems**: Three distinct pressures (`pests`, `weeds`, `disease`), each cleared & quartered by its matching spray (`pesticide`, `herbicide`, `fungicide`), which adds `+32` toxicity (crop duster pass adds `+2` toxicity and halves pressure).
+- **Field problems**: Ground treatment clears the matching infestation and quarters its growth rate, adding `+32` toxicity. A crop duster pass clears the matching infestation and halves its growth rate, adding `+2` toxicity.
 - **Annual vs Perennial**: Machine or hand harvest resets annual crops to bare soil; perennials (grapes, oranges, almonds, apples) remain planted after harvest and do not get grazed down by livestock.
 - **Field states**:
   - `Idle`, `Planting` (plow + sow), `Growing`, `Harvesting` (machine or hand pickers), `Fertilizing`, `SprayingPesticide`, `SprayingHerbicide`, `SprayingFungicide`.
@@ -203,12 +203,12 @@ All 24 SimFarm crops are defined in `data/catalog/crops.yaml`:
 
 | OpenSimFarm Flag | SimFarm 3000 Equivalent (`cargo test` / `sf3k-cli`) |
 | --- | --- |
-| `--selftest` | `cargo test -p sf3k-io roundtrip` + `sf3k-cli verify` |
-| `--toolstest` | `cargo test -p sf3k-sim tools_and_disasters` |
-| `--newgametest` | `cargo test -p sf3k-sim worldgen_seeds` |
-| `--dragtest` | `cargo test -p sf3k-sim drag_preview_lpath` |
-| `--audiotest` | `cargo test -p sf3k-audio manifest_and_moods` |
-| `--graphicstest` | `cargo test -p sf3k-render picking_and_projection` |
-| `--langtest` | `cargo test -p sf3k-ui localization_fit` (M7) |
-| `--simulate 400` | `sf3k-cli simulate --days 400 --seed 1 --report` |
-| `AutoPlayer` | `sf3k-cli autoplayer --years 10 --seed 1` |
+| `--selftest` | `cargo test -p sf3k-io roundtrip` + `cargo test -p sf3k-io` (v1–v6 migrations, replay) + `sf3k-cli verify` |
+| `--toolstest` | `cargo test -p sf3k-sim world::tests` + `cargo test -p sf3k-io corn_cycle` *(disaster & machine suites M4 planned)* |
+| `--newgametest` | `cargo test -p sf3k-sim worldgen::tests` |
+| `--dragtest` | `cargo test -p sf3k-sim preview_does_not_mutate_world` + `cargo test -p sf3k-render tools::tests` |
+| `--audiotest` | `cargo test -p sf3k-assets-meta real_manifest` *(audio playback/mood suite in `sf3k-audio` M3 planned)* |
+| `--graphicstest` | `cargo test -p sf3k-render` *(26 tests: camera, trees, scenery, road, water, details, terrain_grid, fauna, tools)* |
+| `--langtest` | `cargo test -p sf3k-ui` localization fit test *(M7 planned)* |
+| `--simulate 400` | `cargo run -p sf3k-cli -- simulate --days 400 --seed 1` *(`--report` flag M2 2F planned; also `corn-demo`, `crops`, `replay`)* |
+| `AutoPlayer` | `sf3k-cli autoplayer --years 10 --seed 1` *(M4 planned)* |

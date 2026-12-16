@@ -1,25 +1,39 @@
-# SimFarm 3000 — Art Direction & From-Scratch Asset Pipeline (SimCity 3000 Style)
+# SimFarm 3000 — Stylized 3D & Hand-Painted Asset Pipeline
 
-Status: **active specification**.
-Date: 2026-11-28.
+Status: **active specification** (M1 stylized 3D + hand-painted texture standard accepted on Windows).
+
+See the [visual and interaction atlas](simfarm-3000-interface.md) for screen composition, UI states, world readability and acceptance scenes, and the [tracker music pilot spec](simfarm-3000-music-spec.md) for the editable `.xm` daytime music pilot (`simfarm3000/music/farm_day.xm`).
+Date: 2026-12-15.
 Primary Owner: `sf3k-assets` (`github-copilot/gemini-4-neon`), with `sf3k-render` and `sf3k-ui`.
 
-> **Hard Licensing Rule**: `extracted_assets/` (498 files from a player's own copy of 1993 SimFarm) is strictly a **read-only gameplay reference catalog**. **Zero** files, palettes, sprites, sounds, or JPEGs from `extracted_assets/` may be copied into `simfarm3000/assets/`, loaded at runtime, or shipped. Every asset in SimFarm 3000 is created **100% from scratch**, inspired by the original catalog and reimagined in a **modern SimCity 3000 isometric aesthetic**.
+> **Hard Licensing Rule**: `extracted_assets/` (498 files from a player's own copy of 1993 SimFarm) is strictly a **read-only gameplay reference catalog**. **Zero** files, palettes, sprites, sounds, or JPEGs from `extracted_assets/` may be copied into `simfarm3000/assets/`, loaded at runtime, or shipped. All shipped art is original. The visual references below do not supply shipped palettes, sprites, models, or textures.
 
 ---
 
-## 1. Visual Bible — Modern SimCity 3000 Isometric Aesthetic
+## 1. Visual Bible — Stylized Low-Poly 3D & Hand-Painted Textures
 
-SimCity 3000's timeless appeal comes from crisp 2:1 isometric readability, warm natural sunlight, charming miniature detail, and clean silhouettes that stay legible at every zoom level.
+[Land & Liege](https://landandliege.com/#world) and SimCity 3000 guide the 2:1 dimetric framing, miniature silhouettes, grouped color clusters, agricultural scale readability, and four-season settlement identity. For 3D forms and surface brushwork, the active visual direction draws on **Warcraft III-inspired stylized low-poly 3D meshes paired with original hand-painted textures** (Nano Banana painterly textures in `assets/sprites/textures/` and `assets/sprites/buildings/`, alongside procedural base assets in `simfarm3000/tools/gen_m1_sprites.py`).
+
+### Active Standard vs. Superseded Early Pilots
+- **Native-resolution rendering**: An early screen-aligned low-resolution pixelation pass was tested and dropped because it pixelated untextured geometry and muddied infrastructure. World meshes, textures, and HUD render at native window resolution without a global posterize or Gaussian-splat pass.
+- **Continuous 3D meshes replace discrete 2D sprite/voxel pilots**: Early M1 pilots tested 4-view discrete 2D sprites (`farmhouse_view_{0..3}`, `oak_view_{0..3}`) and stacked horizontal pixel-art tree slices. Both were superseded because discrete views looked flat and voxel stacks showed stepped faces during smooth `Q`/`E` camera turns. The accepted standard uses continuous stylized low-poly 3D meshes with smooth/interpolated canopy normals and hand-painted surface maps.
+- **Terrain & discrete cell grid**: The playable map renders as a continuous `1024×1024` seamless meadow (`terrain.meadow`), smooth interpolated riverbanks/shorelines (`ground.rs`), and a multi-layer cutaway soil border around the map perimeter. A faint RollerCoaster Tycoon-inspired cell grid (`terrain_grid.rs`) sits above ground and below roads/previews, fading out automatically at overview zooms so distant views never shimmer or moiré.
+- **Lighting, shadows & detail cards**: Daylight uses a warm directional sun and cool sky ambient fill (`tiles.rs`) casting real directional shadows across ground, trees, and buildings while keeping tool overlays clear. Camera-facing billboard cards (`grass_tuft`, `grass_reeds`, `grass_flowers`, `leaf_sprig`, `chimney_smoke`) add local life without casting shadows.
+- **Trees (9 stylized 3D species)**: `crates/render/src/trees.rs` builds **9 species** (`UmbrellaPine`, `Palm`, `Oak`, `Spruce`, `Birch`, `Eucalyptus`, `Piteco`, `Pine`, `ThreeTierPine`) from grounded trunks and independent canopies with interpolated normals, simplified distant LOD crowns below `0.35×` zoom, and gentle vertex-pivoted canopy wind sway while trunks stay rooted. All 9 species share the `768×512` 3×2 hand-painted `surface.trees` atlas (`sprites/textures/trees.png`: rough bark, pale bark, palm rings, leaf clusters, needles, and palm fronds) modulated by per-species tints.
+- **Hand-painted surfaces, buildings & ambient fauna**:
+  - `256×256` repeating painterly surfaces (`sprites/textures/{asphalt,shoulder,stone,wood,fur,feathers}.png`) wrap paved roads, gravel shoulders, faceted rocks (`details::stone()` + chip), timber fences, and ambient fauna (`fauna.rs`: 4-bird flying flock + wandering deer that avoids water/constructions and does not occupy sim cells or saves).
+  - `256×256` walls (`{farmhouse,town_hall}_{front,side}.png`) and `256×384` roofs (`{farmhouse,town_hall}_roof.png`) wrap the active 3D farmhouse (with demarcated 8×8 farmyard and rising chimney smoke) and town hall.
+  - Connected infrastructure (`road.rs`, `water.rs`, `scenery.rs`) resolves 4-bit cardinal neighbor masks dynamically; rivers and connected irrigation ditches share the world-space animated `64×64` `terrain.current` surface texture (`water.rs`) with seamless edge phase.
 
 ### Projection & Tile Geometry
 - **Projection**: True **2:1 dimetric / isometric** (`tile_width = 2 × tile_height`).
-  - Camera azimuth: `45°` (rotatable in `90°` steps: `45°, 135°, 225°, 315°`).
-  - Camera elevation angle: `30°` (classic SC3000/SC4 orthographic feel; at 45° azimuth this gives an exact 2:1 pixel-aligned diamond).
-- **Base cell resolution (HD 2:1 master)**:
-  - **Master tile diamond**: **`128 × 64 px`** per 1×1 terrain cell (gives sharp detail on 1080p/1440p/4K screens without blurry upscaling, while keeping classic crisp miniature clarity).
-  - **2×2 building footprint**: `256 px` wide base diamond, up to `256–320 px` tall (allows barn roofs, silos, water towers, and windmills to rise cleanly above the ground plane).
-  - **Pivot / Anchor rule**: Every sprite in `assets/manifest.yaml` declares an explicit `anchor_px: [x, y]` anchored to the **bottom-center vertex of its footprint diamond** so depth sorting (`x + y` isometric depth key) is 100% deterministic.
+  - Camera azimuth: `45°` base (`yaw_steps` rotatable smoothly in `90°` steps via `Q`/`E`: `45°, 135°, 225°, 315°`).
+  - Camera elevation angle: `30°` (`FRAC_PI_6`, giving an exact 2:1 dimetric ratio at 45° azimuth).
+- **Tile & texture conventions**:
+  - **2:1 ground/overlay diamond sprites**: **`128 × 64 px`** per 1×1 terrain cell (used by soil tiles, tool previews, cursors, and legacy reference diamonds), keeping ground-anchored `anchor_px` aligned to the cell footprint.
+  - **Hand-painted mesh textures & atlases**: `256 × 256 px` seamless/facade maps, `256 × 384 px` roof textures, `768 × 512 px` 3×2 tree atlas (`trees.png`), and `1024 × 1024 px` `meadow.png`.
+  - **3D world footprints**: World meshes (`trees`, `rocks`, `buildings`, `fences`, `roads`, `ditches`, `fauna`) use 1×1 world units per sim cell; visual silhouettes and shadows may extend beyond occupied cells without altering `WorldGrid` occupancy or ground-plane ray picking.
+  - **M3/M4 2D UI & portrait assets**: `48 × 48 px` tool icons, `160 × 120 px` Almanac crop illustrations, and `256 × 256 px` advisor portraits.
 
 ### Lighting, Shading & Palette
 - **Key light**: Warm late-morning sunlight from **top-left** (`azimuth -45°, elevation 45°`), casting soft grounded contact shadows toward **bottom-right**.
@@ -35,21 +49,25 @@ SimCity 3000's timeless appeal comes from crisp 2:1 isometric readability, warm 
 
 ## 2. Production Workflow (`sf3k-assets`)
 
-Assets can be created via two consistent pipelines (both output identical normalized PNGs + atlas metadata):
+World visuals and 2D UI/card assets use two complementary pipelines registered in `assets/manifest.yaml`:
 
-1. **Pre-rendered 3D Miniature Pipeline (preferred for buildings, silos, machines, terrain slopes)**:
-   - Low-poly stylized models rendered in Blender using a fixed orthographic `26.565°` / `45°` rig, 4-angle turntable (`NE`, `SE`, `SW`, `NW`), standardized sun + sky ambient rig, exported as transparent PNGs, optionally finished with a subtle crispness/dither pass.
-2. **Illustrated / AI-Assisted + Normalized Sprite Pipeline (preferred for crops, UI icons, event portraits, weather skies)**:
-   - Generate concept/base art using consistent style prompts (referencing the Visual Bible above, never copying original SimFarm pixels).
-   - Post-process via a deterministic Python normalization script (`simfarm3000/tools/normalize_sprites.py`): crop to footprint template, verify `128×64` diamond mask alignment, remove fringe alpha, enforce palette harmony, and pack into sprite atlases.
+1. **Stylized Low-Poly 3D Mesh + Hand-Painted Texture Pipeline (active for terrain, buildings, trees, props, infrastructure, fauna, and upcoming M3/M4 machines & structures)**:
+   - Author stylized low-poly meshes in `crates/render` (or future external glTF upgrades in M6) paired with original hand-painted Nano Banana / procedural RGBA8 PNG textures (`256×256` seamless surfaces & facades, `256×384` roofs, `768×512` 3×2 `trees.png` atlas).
+   - Keep details broad enough to read at `1.0×` zoom without moiré, rely on vertex normals and world sunlight for form, and clamp atlas UVs away from swatch seams so linear filtering never bleeds across swatches.
+2. **2D Detail Cards, Overlays & UI Sprite Pipeline (active for cards/cursors/soil quads; planned M3 for Almanac/HUD/portraits)**:
+   - Procedural starter generation lives in `simfarm3000/tools/gen_m1_sprites.py` (diamond soil/overlay/cursor PNGs, grass detail cards, smoke puffs, water current).
+   - Illustrated M3/M4 2D assets (UI icons, advisor portraits, Almanac crop cards, weather sky banners) use consistent style prompts referencing the Visual Bible above (never copying original SimFarm pixels), normalized to crisp RGBA8 PNGs (`simfarm3000/tools/normalize_sprites.py`, planned M3).
 
-### Mandatory Automated Asset Validation (`cargo test -p sf3k-assets-meta`)
-Every asset committed to `simfarm3000/assets/` must pass:
-- Exists on disk at the exact path declared in `assets/manifest.yaml`.
-- Valid PNG (RGBA8) or OGG/WAV audio (no accidental JPEGs for sprites).
-- Dimensions match its category rule (e.g., `1×1` terrain = `128×64`, `ui_icon` = `48×48` or `32×32`).
-- Zero paths referencing `extracted_assets/`.
-- Every `TileKind`, `CropKind × 5 stages`, `BuildingKind`, `MachineKind`, `AnimalKind`, `DisasterKind`, `SfxKind`, and `MusicMood` enum variant in `crates/assets-meta` has a non-missing entry in `manifest.yaml`.
+### Automated Asset Validation (`cargo test -p sf3k-assets-meta`)
+**Implemented today (`crates/assets-meta/src/lib.rs`)**:
+- Parses `assets/manifest.yaml` and verifies `version == 1`, `tile_size_px == [128, 64]`, non-zero `size_px`, `anchor_px <= size_px`, and non-zero `footprint_cells`.
+- Rejects any empty path, path escaping `assets/`, or path referencing `extracted_assets/`.
+- Verifies every declared sprite file exists on disk, has a valid PNG RGBA8 header (`color_type == 6`, `bit_depth == 8`), and matches its declared `size_px`; verifies audio paths end in `.ogg` or `.wav`.
+- Verifies all five `data/catalog/*.yaml` catalogs parse at `version: 1` with unique IDs (`catalogs_parse_and_have_unique_ids`).
+
+**Planned for M3**:
+- Enforce category-specific dimension rules (e.g., `ui_icon` `48×48` / `32×32`, Almanac card `160×120`, portrait `256×256`).
+- Exhaustive enum-to-manifest coverage checks ensuring every `TileKind`, `CropKind × 5 stages`, `BuildingKind`, `MachineKind`, `AnimalKind`, `DisasterKind`, `SfxKind`, and `MusicMood` variant has a non-missing entry in `manifest.yaml`.
 
 ---
 
@@ -60,14 +78,15 @@ Mapped directly from the empirical audit of `extracted_assets/` (243 PNGs, 4 por
 ### 3.1 Terrain & Infrastructure (Milestone M1 & M3)
 *Replaces `ega16til` (128 tiles), `mskdtile` (128 tiles), `twnevent` (8 rows).*
 
-| Category | Asset IDs | Footprint | Variants / Directions | Target Milestone |
+| Category | Asset IDs / Modules | Footprint / Format | Variants / Directions | Status / Target Milestone |
 | --- | --- | --- | --- | --- |
-| Base Ground | `terrain.grass_{0..3}`, `terrain.dirt_{0..2}`, `terrain.plowed`, `terrain.stubble`, `terrain.dry_bed` | `128×64` | 4 grass variations to avoid tiling repetition | M1 |
-| Water & Shores | `terrain.water_{0..3}` + 16 bitmask shoreline transitions + animated shimmer (4 frames) | `128×64` | Auto-tiled via 4-bit cardinal mask | M1 (base), M3 (shores) |
-| Roads & Bridges | `road.dirt_{mask}`, `road.paved_{mask}`, `road.bridge_{ns,ew}` | `128×64` | 16 bitmask variants (straight, corners, T, cross, end) | M1 (core), M3 (full) |
-| Irrigation | `irrig.ditch_dry_{mask}`, `irrig.ditch_wet_{mask}`, `irrig.valve_{open,closed}`, `irrig.pump` | `128×64` | Bitmask ditch connections + animated pump | M3 |
-| Fences & Props | `fence.wood_{mask}`, `fence.gate_{ns,ew}`, `fence.broken`, `prop.rock_{0..2}`, `prop.tree_{0..3}`, `prop.trough_{empty,full}`, `prop.hay_{0..3}` | `128×64` | Seasonal tree tinting optional | M1 (fence), M3–M4 (props) |
-| Overlays & Cursors | `overlay.tile_valid`, `overlay.tile_invalid`, `overlay.tile_hover`, `overlay.moisture_ramp`, `overlay.fertility_ramp` | `128×64` | Semi-transparent diamond overlays | M1 |
+| Base Ground | `terrain.meadow` (`1024×1024`) + `terrain.{grass_{0..3},dirt_{0..2},plowed}` (`128×64`) | Continuous meadow + `1×1` soil quads | Seamless meadow + soil overrides (`stubble`, `dry_bed` M3) | **Active M1** (meadow/bare/plowed); M3 (stubble/dry_bed) |
+| Water & Shores | `terrain.current` (`64×64`), `terrain.water` (`128×64`), `ground.rs` shoreline mesh | Smooth interpolated bank + flowing UV surface | World-space scrolling UV water + cutaway rim | **Active M1** (base + smooth shores) |
+| Roads & Bridges | `road.rs` + `scenery.rs`, `surface.{asphalt,shoulder}` (`256×256`), `road.{paved,dirt}` | Stylized 3D surface (`1×1` cell) | 16 bitmask connections, curved lane dashes, gravel shoulders (`bridge` M3) | **Active M1** (paved/dirt); M3 (bridges) |
+| Irrigation | `irrig.ditch` (`water.rs` + `scenery.rs`), `irrig.valve`, `terrain.current` | **Active stylized 3D mesh** (`1×1` cell) | 16 bitmask channels + seamless flowing water + open valve handle (`irrig.pump`, `irrig.valve_closed`, dry/wet distinction planned) | **Active M1/M2** (`ditch`, `valve`); M2/M3 (`pump`, `closed_valve`, dry/wet) |
+| Fences, Trees & Props | `fence.wood`, `prop.rock` (`details::stone()` + `surface.stone`), `prop.tree` (9 stylized 3D species in `trees.rs` + `768×512` `surface.trees`), `detail.{grass_tuft,grass_reeds,grass_flowers,leaf_sprig}` | **Active stylized 3D meshes** + billboard cards (`1×1` cell anchor) | Connected timber fences (`fence.gate`/`broken` M4); faceted rock + chip; 9 swaying tree species; `prop.trough`/`hay` M4 | **Active M1** (`fence`, `prop.rock`, `prop.tree`, grass cards); M4 (`trough`, `hay`, `gate`) |
+| Ambient Fauna | `fauna.rs` (`surface.feathers`, `surface.fur`, `256×256`) | **Active stylized 3D meshes** (non-tile) | 4-bird flying flock + wandering deer avoiding water/buildings; paused with `Space` | **Active M1** (decorative only; never saved) |
+| Overlays & Cursors | `overlay.{tile_valid,tile_invalid,tile_hover}`, `cursor.{selection,hover}`, `terrain_grid.rs` | `128×64` PNGs + fading cell grid | Drag preview overlays (`moisture`/`fertility`/`owner` ramps M3) | **Active M1** (tool overlays/cursors); M3 (data overlays) |
 
 ### 3.2 Crops — 24 Crops × 5 Growth Stages + Withered (Milestone M3)
 *Replaces `alltiles_000..023` (24 × 112×64) and legacy top-down crop tiles.*
@@ -83,7 +102,7 @@ Mapped directly from the empirical audit of `extracted_assets/` (243 PNGs, 4 por
 
 | Asset ID | Footprint | Visual Notes (SC3000 Style) | Milestone |
 | --- | --- | --- | --- |
-| `bldg.homestead_tier{0..4}` | `2×2` | Evolves from humble cottage to grand farmhouse + porch/garden | M3 |
+| `bldg.homestead_tier{0..5}` | `2×2` house within reserved `8×8` plot | Evolves from humble cottage to grand farmhouse, with a visibly separate yard | M3 |
 | `bldg.silo_small`, `bldg.silo_large` | `1×1` / `2×2` | Galvanized cylindrical grain silos with side chutes | M3 |
 | `bldg.shed_small`, `bldg.shed_large` | `2×1` / `2×2` | Open-bay timber/tin equipment sheds | M3 |
 | `bldg.barn_small`, `bldg.barn_large` | `2×2` / `3×2` | Classic gambrel-roof red barn with white trim & hayloft | M3 |
@@ -113,6 +132,7 @@ Mapped directly from the empirical audit of `extracted_assets/` (243 PNGs, 4 por
 - **Locust swarm**: 4-frame dense dark-amber insect cloud (`128×96 px`).
 - **Weather overlays**: Rain streaks, frost crystalline tint, windstorm dust streaks, flood water shimmer.
 - **Weather panel art**: 4 seasonal sky/horizon banners (`320×96 px`) + animated weather vane.
+- **Seasonal world art, later milestone:** build spring (shoots and moist soil), summer (full foliage and dry shoulders), autumn (copper canopies and stubble), and winter (bare branches, dormant grass, regional frost or snow) as variants of the same original assets. Reuse geometry, dimensions, anchors and footprints. Route the season into visual lookup from simulation date and climate once those states exist; geometry, picking and construction must not depend on seasonal art. Approve with the same seed, view, time of day and four reference frames. Winter does not imply snow in every climate.
 
 ### 3.7 Modern SC4-Style UI Chrome, Icons & Portraits (Milestone M3)
 *Replaces 22 legacy BMP windows, `buttons_face00..17`, `fldgrph_face00..19`, `cursors_face00..05`, `alltiles_066/074/075`, and `png_remaster/` (4 JPEGs).*
@@ -122,7 +142,7 @@ Mapped directly from the empirical audit of `extracted_assets/` (243 PNGs, 4 por
 - **Event / Advisor Portraits (`256×256 px` PNGs)**: Original illustrated character portraits (Farm Advisor neutral, Happy/Thumbs-Up, Concerned/Distressed, Banker, Weather Forecaster, County Fair Judge) — replacing both legacy pixel faces and the 4 `png_remaster/` reference JPEGs.
 
 ### 3.8 Original Audio Replacement Manifest (Milestone M3 & M4)
-*Replaces 8 `xmi/` tracks and 25 `voc/` effects.*
+*Replaces 8 `xmi/` tracks and 25 `voc/` effects. See [docs/simfarm-3000-music-spec.md](simfarm-3000-music-spec.md) for the editable tracker pilot workflow (`simfarm3000/music/farm_day.xm`, kept outside `assets/` until M3 audio integration).*
 
 - **Music (7 moods, OGG Vorbis, seamless loops)**:
   1. `music.title` (replaces `amain`) — warm acoustic guitar & fiddle main theme
@@ -147,19 +167,26 @@ version: 1
 tile_size_px: [128, 64]
 
 sprites:
+  surface.trees:
+    path: "sprites/textures/trees.png"
+    size_px: [768, 512]
+    anchor_px: [0, 0]
+  building.farmhouse_front:
+    path: "sprites/buildings/farmhouse_front.png"
+    size_px: [256, 256]
+    anchor_px: [128, 256]
+  building.farmhouse_roof:
+    path: "sprites/buildings/farmhouse_roof.png"
+    size_px: [256, 384]
+    anchor_px: [128, 384]
   terrain.grass_0:
     path: "sprites/terrain/grass_0.png"
     size_px: [128, 64]
     anchor_px: [64, 64]
-  bldg.barn_large:
-    path: "sprites/buildings/barn_large.png"
-    size_px: [320, 256]
-    anchor_px: [160, 240]
-    footprint_cells: [3, 2]
+    footprint_cells: [1, 1]
 
 audio:
-  music:
-    farm_day: "audio/music/farm_day.ogg"
-  sfx:
-    bulldoze: "audio/sfx/bulldoze.ogg"
+  # Populated in M3 (crates/audio)
+  music: {}
+  sfx: {}
 ```
