@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::window::{CursorLeft, PrimaryWindow, WindowFocused};
 use sf3k_sim::{
-    BuildTool, CellCoord, MAX_BULLDOZE_EXTENT, SimCommand, ToolPreview, preview_command,
+    BuildTool, CellCoord, CellObject, MAX_BULLDOZE_EXTENT, SimCommand, ToolPreview, preview_command,
 };
 
 use crate::{HoveredCell, IsoCamera, PreviewMaterials, SimCommandIssued, SimWorld};
@@ -10,8 +10,11 @@ use crate::{HoveredCell, IsoCamera, PreviewMaterials, SimCommandIssued, SimWorld
 pub enum ActiveTool {
     #[default]
     PavedRoad,
+    DirtRoad,
     Fence,
+    Gate,
     Ditch,
+    Valve,
     Bulldoze,
 }
 
@@ -65,11 +68,28 @@ pub fn rect_cells(a: CellCoord, b: CellCoord) -> Vec<CellCoord> {
     cells
 }
 
-fn command_for(tool: ActiveTool, start: CellCoord, current: CellCoord) -> SimCommand {
+fn command_for(
+    tool: ActiveTool,
+    start: CellCoord,
+    current: CellCoord,
+    world: &SimWorld,
+) -> SimCommand {
     match tool {
         ActiveTool::PavedRoad => SimCommand::BuildPath {
             tool: BuildTool::PavedRoad,
             cells: l_path(start, current),
+        },
+        ActiveTool::DirtRoad => SimCommand::BuildPath {
+            tool: BuildTool::DirtRoad,
+            cells: l_path(start, current),
+        },
+        ActiveTool::Gate => SimCommand::BuildPath {
+            tool: BuildTool::Gate,
+            cells: vec![current],
+        },
+        ActiveTool::Valve => SimCommand::SetValve {
+            cell: current,
+            open: world.0.grid.feature(current) != Some(CellObject::Valve),
         },
         ActiveTool::Fence => SimCommand::BuildPath {
             tool: BuildTool::Fence,
@@ -99,15 +119,28 @@ pub fn select_tool(keys: Res<ButtonInput<KeyCode>>, mut tool: ResMut<ActiveTool>
     if keys.just_pressed(KeyCode::Digit4) {
         *tool = ActiveTool::Bulldoze;
     }
+    if keys.just_pressed(KeyCode::Digit5) {
+        *tool = ActiveTool::DirtRoad;
+    }
+    if keys.just_pressed(KeyCode::Digit6) {
+        *tool = ActiveTool::Gate;
+    }
+    if keys.just_pressed(KeyCode::Digit7) {
+        *tool = ActiveTool::Valve;
+    }
 }
 
 pub fn update_hovered(
     camera: Res<IsoCamera>,
+    panels: Query<&bevy::ui::RelativeCursorPosition>,
     windows: Query<&Window, With<PrimaryWindow>>,
     world: Res<SimWorld>,
     mut hovered: ResMut<HoveredCell>,
 ) {
     let cell = windows.single().ok().and_then(|window| {
+        if panels.iter().any(|panel| panel.cursor_over) {
+            return None;
+        }
         camera.screen_to_cell(
             window.cursor_position()?,
             Vec2::new(window.width(), window.height()),
@@ -162,6 +195,7 @@ pub fn drag_input(
                     active.tool,
                     active.start,
                     cell,
+                    &world,
                 )));
             }
         } else if mouse.pressed(MouseButton::Left) {
@@ -174,7 +208,7 @@ pub fn drag_input(
             }
             if let Some(active) = &mut drag.0 {
                 active.current = cell;
-                let command = command_for(active.tool, active.start, cell);
+                let command = command_for(active.tool, active.start, cell, &world);
                 preview.set_if_neq(CurrentPreview(preview_command(&world.0, &command)));
                 return;
             }
@@ -282,6 +316,7 @@ mod tests {
     fn release_commits_exactly_the_cells_previewed_while_held() {
         for tool in [
             ActiveTool::PavedRoad,
+            ActiveTool::DirtRoad,
             ActiveTool::Fence,
             ActiveTool::Ditch,
             ActiveTool::Bulldoze,
@@ -320,7 +355,49 @@ mod tests {
                     })
                     .collect();
                 assert_eq!(cells, preview.valid_cells);
+                if tool == ActiveTool::DirtRoad {
+                    assert!(
+                        cells
+                            .iter()
+                            .all(|&cell| world.0.grid.feature(cell) == Some(CellObject::DirtRoad))
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn gate_and_valve_only_commit_the_preview_endpoint() {
+        let cell = CellCoord::new(5, 5);
+        for (tool, base, expected) in [
+            (ActiveTool::Gate, CellObject::Fence, CellObject::Gate),
+            (ActiveTool::Valve, CellObject::Ditch, CellObject::Valve),
+            (
+                ActiveTool::Valve,
+                CellObject::Valve,
+                CellObject::ClosedValve,
+            ),
+            (
+                ActiveTool::Valve,
+                CellObject::ClosedValve,
+                CellObject::Valve,
+            ),
+        ] {
+            let (mut app, _) = drag_app(tool);
+            app.world_mut()
+                .resource_mut::<SimWorld>()
+                .0
+                .grid
+                .set_object(cell, Some(base));
+            press_and_drag(&mut app, CellCoord::new(3, 4), cell);
+            assert_eq!(
+                app.world().resource::<CurrentPreview>().0.valid_cells,
+                [cell]
+            );
+            let commands = release(&mut app);
+            let mut world = app.world_mut().resource_mut::<SimWorld>();
+            step(&mut world.0, &commands);
+            assert_eq!(world.0.grid.feature(cell), Some(expected));
         }
     }
 

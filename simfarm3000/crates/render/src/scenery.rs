@@ -91,16 +91,18 @@ fn world_uv_box(size: Vec3, tile: f32, horizontal_grain: bool, top_inset: f32) -
 fn sculpt_fence_post(uv_shift: f32) -> Mesh {
     const SIDES: usize = 8;
     // (y, radius, v_coord)
-    let rings: [(f32, f32, f32); 4] = [
-        (-0.25, 0.078, 0.00),
-        (-0.14, 0.066, 0.25),
-        (0.19, 0.061, 0.92),
-        (0.245, 0.024, 1.04),
+    let rings: [(f32, f32, f32); 5] = [
+        (-0.26, 0.092, 0.00),
+        (-0.17, 0.082, 0.13),
+        (-0.03, 0.076, 0.34),
+        (0.208, 0.072, 0.70),
+        (0.226, 0.057, 0.73),
     ];
-    let apex = Vec3::new(0.0, 0.262, 0.0);
+    let apex = Vec3::new(0.0, 0.229, 0.0);
     let mut positions = Vec::with_capacity(SIDES * 24);
     let mut normals = Vec::with_capacity(SIDES * 24);
     let mut uvs = Vec::with_capacity(SIDES * 24);
+    let mut colors = Vec::with_capacity(SIDES * 24);
 
     let ring_pt = |r_idx: usize, side: usize| -> (Vec3, [f32; 2]) {
         let (y, rad, v) = rings[r_idx];
@@ -109,12 +111,19 @@ fn sculpt_fence_post(uv_shift: f32) -> Mesh {
         // Slight square-chamfered hewn timber feel
         let hewn = if s.is_multiple_of(2) { 1.04 } else { 0.95 };
         let pos = Vec3::new(ang.cos() * rad * hewn, y, ang.sin() * rad * hewn);
-        (pos, [side as f32 * 0.22 + uv_shift, v + uv_shift * 0.7])
+        (pos, [side as f32 * 0.095 + uv_shift, v + uv_shift * 0.7])
     };
 
     let mut push_tri = |a: (Vec3, [f32; 2]), b: (Vec3, [f32; 2]), c: (Vec3, [f32; 2])| {
         let n = (b.0 - a.0).cross(c.0 - a.0).normalize_or_zero();
         for (p, uv) in [a, b, c] {
+            let shade = match p.y {
+                y if y < -0.2 => 0.30,
+                y if y < -0.1 => 0.61,
+                y if y > 0.22 => 1.45,
+                _ => 1.0,
+            };
+            colors.push([shade, shade, shade, 1.0_f32]);
             positions.push(p.to_array());
             normals.push(n.to_array());
             uvs.push(uv);
@@ -132,10 +141,14 @@ fn sculpt_fence_post(uv_shift: f32) -> Mesh {
         }
     }
     let top_r = rings.len() - 1;
-    let apex_uv = [0.5 + uv_shift, 1.08 + uv_shift * 0.7];
+    let apex_uv = [0.5 + uv_shift, 0.5];
     for s in 0..SIDES {
-        let a = ring_pt(top_r, s);
-        let b = ring_pt(top_r, s + 1);
+        let cap = |i| {
+            let pos = ring_pt(top_r, i).0;
+            (pos, [apex_uv[0] + pos.x * 2.0, apex_uv[1] + pos.z * 2.0])
+        };
+        let a = cap(s);
+        let b = cap(s + 1);
         push_tri(a, (apex, apex_uv), b);
     }
 
@@ -146,6 +159,7 @@ fn sculpt_fence_post(uv_shift: f32) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
 /// Sculpt an organic irregular beveled polygonal flagstone slab grounded at `y = 0.0` so the
@@ -283,9 +297,19 @@ fn network(object: &CellObject) -> Option<u8> {
 
 fn links(grid: &WorldGrid, cell: CellCoord, object: &CellObject) -> [bool; 4] {
     SIDES.map(|side| {
-        neighbor(grid, cell, side)
-            .and_then(|next| grid.feature(next))
-            .is_some_and(|next| network(&next) == network(object) && network(object).is_some())
+        let Some(next) = neighbor(grid, cell, side) else { return false; };
+        let Some(other) = grid.feature(next) else { return false; };
+        let Some(kind) = network(object) else { return false; };
+        if network(&other) != Some(kind) { return false; }
+        // Adjacent parallel lanes of different surfaces do not form a row of T junctions.
+        if kind == 0 && *object != other {
+            let along = IVec2::new(-side.y, side.x);
+            if [along, -along].into_iter().any(|dir| {
+                neighbor(grid, cell, dir).and_then(|c| grid.feature(c)).as_ref() == Some(object)
+                    && neighbor(grid, next, dir).and_then(|c| grid.feature(c)).as_ref() == Some(&other)
+            }) { return false; }
+        }
+        true
     })
 }
 
@@ -340,6 +364,7 @@ pub struct Scenery {
     bonsai_foliage: Handle<Mesh>,
     bonsai_material: Handle<StandardMaterial>,
     farmyard_lawn_mesh: Handle<Mesh>,
+    gables: Handle<Mesh>,
     farmyard_lawn_overlay: Handle<StandardMaterial>,
     flagstones: [Handle<Mesh>; 4],
     stone_tones: [Handle<StandardMaterial>; 3],
@@ -350,6 +375,7 @@ pub struct Scenery {
     conifer_materials: [Handle<StandardMaterial>; 2],
     face: Handle<Mesh>,
     roads: [[Handle<Mesh>; 2]; 16],
+    paved: [Handle<Mesh>; 16],
     road_art: [Handle<StandardMaterial>; 2],
     dirt_road_art: [Handle<StandardMaterial>; 2],
     channel: [Handle<Mesh>; 16],
@@ -418,6 +444,7 @@ impl Scenery {
         });
         let conifer_materials = std::array::from_fn(|_| materials.add(tree_base.clone()));
         let farmyard_lawn_overlay = materials.add(StandardMaterial {
+            depth_bias: 25.0,
             base_color: Color::srgba(1.0, 1.0, 1.0, 0.0),
             base_color_texture: meadow_map.clone(),
             perceptual_roughness: 0.95,
@@ -425,7 +452,7 @@ impl Scenery {
             alpha_mode: AlphaMode::Blend,
             ..default()
         });
-        let fence_woods = [(158, 118, 76), (138, 102, 68), (118, 86, 58)].map(|(r, g, b)| {
+        let fence_woods = [(174, 133, 91), (157, 119, 81), (142, 101, 67)].map(|(r, g, b)| {
             materials.add(StandardMaterial {
                 base_color: Color::srgb_u8(r, g, b),
                 base_color_texture: wood_map.clone(),
@@ -488,15 +515,15 @@ impl Scenery {
             ],
             fence_rails_x: [
                 meshes.add(world_uv_box_offset(
-                    Vec3::new(0.54, 0.080, 0.066),
-                    0.46,
+                    Vec3::new(0.515, 0.095, 0.057),
+                    0.75,
                     true,
                     0.006,
                     Vec2::new(0.0, 0.0),
                 )),
                 meshes.add(world_uv_box_offset(
-                    Vec3::new(0.54, 0.074, 0.062),
-                    0.46,
+                    Vec3::new(0.515, 0.086, 0.055),
+                    0.72,
                     true,
                     0.005,
                     Vec2::new(0.37, 0.53),
@@ -504,15 +531,15 @@ impl Scenery {
             ],
             fence_rails_z: [
                 meshes.add(world_uv_box_offset(
-                    Vec3::new(0.066, 0.080, 0.54),
-                    0.46,
+                    Vec3::new(0.057, 0.095, 0.515),
+                    0.75,
                     true,
                     0.006,
                     Vec2::new(0.19, 0.29),
                 )),
                 meshes.add(world_uv_box_offset(
-                    Vec3::new(0.062, 0.074, 0.54),
-                    0.46,
+                    Vec3::new(0.055, 0.086, 0.515),
+                    0.72,
                     true,
                     0.005,
                     Vec2::new(0.61, 0.77),
@@ -532,6 +559,7 @@ impl Scenery {
             bonsai_foliage: meshes.add(farmyard::sculpt_bonsai_foliage()),
             bonsai_material,
             farmyard_lawn_mesh: meshes.add(farmyard::sculpt_feathered_lawn(8.1, 8.1, 14.0)),
+            gables: meshes.add(farmyard::gables()),
             farmyard_lawn_overlay,
             flagstones: [
                 // Broad porch stoop landing stone
@@ -560,10 +588,11 @@ impl Scenery {
             conifer_materials,
             face: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)),
             roads: std::array::from_fn(|mask| {
-                [(0.365, 0.006), (0.245, 0.010)].map(|(half, height)| {
-                    meshes.add(crate::road::paved_surface(mask, half, height))
+                [(0.353, 0.006), (0.278, 0.010)].map(|(half, height)| {
+                    meshes.add(crate::road::paved_surface(mask, half, height, false))
                 })
             }),
+            paved: std::array::from_fn(|mask| meshes.add(crate::road::paved_surface(mask, 0.278, 0.010, true))),
             road_art: ["surface.shoulder", "surface.asphalt"].map(|id| art[id].clone()),
             dirt_road_art: ["surface.shoulder", "surface.dirt_road"].map(|id| art[id].clone()),
             channel: std::array::from_fn(|mask| meshes.add(crate::water::channel(mask))),
@@ -605,7 +634,7 @@ impl Scenery {
                 (232, 209, 157),
                 (145, 66, 51),
                 (65, 92, 102),
-                (231, 211, 166),
+                (243, 201, 106),
                 (39, 78, 64),
                 (173, 79, 56),
                 (180, 160, 122),
@@ -621,6 +650,8 @@ impl Scenery {
                         8 | 15 => rock_map.clone(),
                         _ => None,
                     },
+                    // Sort the lawn after the map-wide transparent soil, even when its center is farther away.
+                    depth_bias: if index == 6 { 24.0 } else { 0.0 },
                     alpha_mode: if index == 6 {
                         AlphaMode::Blend
                     } else {
@@ -855,7 +886,7 @@ impl Scenery {
                         .enumerate()
                         .map(|(index, active)| usize::from(active) << index)
                         .sum::<usize>();
-                    for (mesh, material) in self.roads[mask].iter().zip(&self.road_art) {
+                    for (mesh, material) in [&self.roads[mask][0], &self.paved[mask]].into_iter().zip(&self.road_art) {
                         parent.spawn((
                             Mesh3d(mesh.clone()),
                             MeshMaterial3d(material.clone()),
@@ -872,7 +903,7 @@ impl Scenery {
                                 .with_rotation(Quat::from_rotation_y(
                                     direction.x.atan2(direction.y),
                                 ))
-                                .with_scale(Vec3::new(0.040, 1.0, direction.length() + 0.014)),
+                                .with_scale(Vec3::new(0.028, 1.0, direction.length() + 0.006)),
                         );
                     }
                 }
@@ -1118,6 +1149,7 @@ impl Scenery {
                                 .with_scale(Vec3::new(width, 1.0, 0.84)),
                         );
                     }
+                    parent.spawn((Mesh3d(self.gables.clone()), MeshMaterial3d(self.materials[3].clone())));
                     for x in [-0.23_f32, 0.23] {
                         let pitch = Quat::from_rotation_z(-x.signum() * 0.44);
                         let roof_center = Vec3::new(x, 1.02, 0.0);
@@ -1133,8 +1165,8 @@ impl Scenery {
                             parent,
                             roof_art,
                             Transform::from_translation(roof_center + pitch * Vec3::Y * 0.044)
-                                .with_rotation(pitch)
-                                .with_scale(Vec3::new(0.56, 1.0, 1.02)),
+                                .with_rotation(pitch * Quat::from_rotation_y(x.signum() * std::f32::consts::FRAC_PI_2))
+                                .with_scale(Vec3::new(1.02, 1.0, 0.56)),
                         );
                         // Winter snow blanket across sloped roof faces (cross-fades in Winter!)
                         self.surface(
@@ -1166,6 +1198,26 @@ impl Scenery {
                                 .with_scale(Vec3::new(0.37, 0.032, 0.37)),
                         ));
                     } else {
+                        // Timber stoop with a pitched clay awning and a stone step down to the path.
+                        block(parent, 15, 0., 0.048, 0.56, 0.46, 0.096, 0.28);
+                        block(parent, 15, 0., 0.021, 0.75, 0.52, 0.05, 0.11);
+                        for x in [-0.176, 0.176] {
+                            block(parent, 3, x, 0.27, 0.64, 0.034, 0.39, 0.034);
+                            block(parent, 15, x, 0.126, 0.64, 0.06, 0.07, 0.06);
+                        }
+                        block(parent, 3, 0., 0.458, 0.64, 0.44, 0.04, 0.052);
+                        let pitch = Quat::from_rotation_x(0.28);
+                        let at = Vec3::new(0., 0.51, 0.563);
+                        parent.spawn((
+                            Mesh3d(self.cube.clone()),
+                            MeshMaterial3d(self.materials[10].clone()),
+                            Transform::from_translation(at).with_rotation(pitch)
+                                .with_scale(Vec3::new(0.49, 0.036, 0.32)),
+                        ));
+                        for (art, height) in [(roof_art, 0.019), (&self.snow_roof_material, 0.024)] {
+                            self.surface(parent, art, Transform::from_translation(at + pitch * Vec3::Y * height)
+                                .with_rotation(pitch).with_scale(Vec3::new(0.49, 1.0, 0.32)));
+                        }
                         if let Some(plot) = farmyard_origin(grid, cell) {
                             let x = plot.x as f32 - cell.x as f32;
                             let z = plot.y as f32 - cell.y as f32;
@@ -1434,6 +1486,23 @@ mod tests {
         assert_eq!(curve.first().unwrap()[0], Vec2::X * 0.36);
         assert_eq!(curve.last().unwrap()[1], Vec2::Y * 0.36);
         assert!(curve.windows(2).all(|pair| pair[0][1] == pair[1][0]));
+    }
+
+    #[test]
+    fn parallel_mixed_roads_stay_separate_but_a_single_approach_connects() {
+        let mut grid = WorldGrid::new(3, 3);
+        for x in 0..3 {
+            grid.set_object(CellCoord::new(x, 0), Some(CellObject::PavedRoad));
+            grid.set_object(CellCoord::new(x, 1), Some(CellObject::DirtRoad));
+        }
+        let paved = CellCoord::new(1, 0);
+        let dirt = CellCoord::new(1, 1);
+        assert_eq!(links(&grid, paved, &CellObject::PavedRoad), [true, false, true, false]);
+        assert_eq!(links(&grid, dirt, &CellObject::DirtRoad), [true, false, true, false]);
+        grid.set_object(CellCoord::new(0, 1), None);
+        grid.set_object(CellCoord::new(2, 1), None);
+        assert!(links(&grid, paved, &CellObject::PavedRoad)[1]);
+        assert!(links(&grid, dirt, &CellObject::DirtRoad)[3]);
     }
 
     #[test]

@@ -27,6 +27,9 @@ pub(crate) struct Deer {
     progress: f32,
     speed: f32,
     phase: f32,
+    rest: f32,
+    stride: f32,
+    motion: f32,
 }
 
 #[derive(Component)]
@@ -45,12 +48,24 @@ pub(crate) struct TailWag {
 }
 
 type SculptVert = (Vec3, Vec3, Vec3, [f32; 2]);
-type LegQuery<'w, 's> =
-    Query<'w, 's, (&'static Leg, &'static mut Transform), (Without<Deer>, Without<HeadBob>, Without<TailWag>)>;
-type HeadQuery<'w, 's> =
-    Query<'w, 's, (&'static HeadBob, &'static mut Transform), (Without<Deer>, Without<Leg>, Without<TailWag>)>;
-type TailQuery<'w, 's> =
-    Query<'w, 's, (&'static TailWag, &'static mut Transform), (Without<Deer>, Without<Leg>, Without<HeadBob>)>;
+type LegQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static ChildOf, &'static Leg, &'static mut Transform),
+    (Without<Deer>, Without<HeadBob>, Without<TailWag>),
+>;
+type HeadQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static ChildOf, &'static HeadBob, &'static mut Transform),
+    (Without<Deer>, Without<Leg>, Without<TailWag>),
+>;
+type TailQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static TailWag, &'static mut Transform),
+    (Without<Deer>, Without<Leg>, Without<HeadBob>),
+>;
 
 /// Smooth organic low-poly mesh builder inspired by classic Warcraft III critters.
 /// Computes smooth outward normals, cylindrical/planar UVs for hand-painted textures,
@@ -837,8 +852,17 @@ pub(crate) fn spawn(
     let left_wing = meshes.add(bird_geo.left_wing);
     let right_wing = meshes.add(bird_geo.right_wing);
 
-    for (i, phase) in [0.0, -0.10, -0.19, -0.27].into_iter().enumerate() {
-        let flock_center = center + Vec2::new(i as f32 * 0.42, -(i as f32 % 2.0) * 0.72);
+    for (i, phase) in [0.0, -0.10, -0.19, -0.27, 2.4, 2.28, 4.1, 4.02, 3.88]
+        .into_iter()
+        .enumerate()
+    {
+        let offset = match i {
+            0..=3 => Vec2::ZERO,
+            4..=5 => Vec2::new(-0.32, -0.21),
+            _ => Vec2::new(0.28, 0.24),
+        };
+        let flock_center =
+            center + center * offset + Vec2::new(i as f32 * 0.42, -(i as f32 % 2.0) * 0.72);
         commands
             .spawn((
                 Bird {
@@ -849,10 +873,16 @@ pub(crate) fn spawn(
                 Visibility::Inherited,
             ))
             .with_children(|bird| {
-                bird.spawn((Mesh3d(bird_body.clone()), MeshMaterial3d(feather_mat.clone())));
+                bird.spawn((
+                    Mesh3d(bird_body.clone()),
+                    MeshMaterial3d(feather_mat.clone()),
+                ));
                 bird.spawn((Mesh3d(bird_beak.clone()), MeshMaterial3d(beak_mat.clone())));
                 bird.spawn((Mesh3d(bird_eyes.clone()), MeshMaterial3d(gloss_mat.clone())));
-                bird.spawn((Mesh3d(bird_glints.clone()), MeshMaterial3d(glint_mat.clone())));
+                bird.spawn((
+                    Mesh3d(bird_glints.clone()),
+                    MeshMaterial3d(glint_mat.clone()),
+                ));
                 for (side, wing_mesh) in [(-1.0_f32, &left_wing), (1.0_f32, &right_wing)] {
                     bird.spawn((
                         Wing(side, phase),
@@ -901,16 +931,8 @@ pub(crate) fn spawn(
         ),
     ];
 
+    let mut occupied = Vec::new();
     for (wanted, speed, phase, palette) in deer_specs {
-        let Some(from) = grid
-            .cells()
-            .filter(|&cell| walkable(grid, cell))
-            .min_by_key(|cell| {
-                ((cell.x as f32 - wanted.x).powi(2) + (cell.y as f32 - wanted.y).powi(2)) as u32
-            })
-        else {
-            continue;
-        };
         let geo = build_deer_meshes(&palette);
         let s = palette.scale;
         let torso_mesh = meshes.add(geo.torso_and_neck);
@@ -927,77 +949,119 @@ pub(crate) fn spawn(
         let head_pivot = Vec3::new(0.0, 0.615 * s, 0.250 * s);
         let tail_pivot = Vec3::new(0.0, 0.388 * s, -0.258 * s);
 
-        commands
-            .spawn((
-                Deer {
-                    from,
-                    to: next_cell(grid, from, from, 0),
-                    step: 0,
-                    progress: 0.0,
-                    speed,
-                    phase,
-                },
-                Transform::from_translation(at(from)),
-                Visibility::Inherited,
-            ))
-            .with_children(|deer| {
-                deer.spawn((Mesh3d(torso_mesh), MeshMaterial3d(fur_mat.clone())));
-
-                // Articulated expressive head
-                deer.spawn((
-                    HeadBob {
-                        base: head_pivot,
+        for (group, offset) in [
+            Vec2::ZERO,
+            Vec2::new(0.24, -0.20),
+            Vec2::new(-0.24, -0.27),
+            Vec2::new(0.22, 0.28),
+            Vec2::new(-0.46, 0.25),
+            Vec2::new(0.51, -0.44),
+            Vec2::new(0.5, 0.50),
+            Vec2::new(-0.48, -0.51),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let target = if group == 0 {
+                wanted
+            } else {
+                center + offset * center + (wanted - center) * 0.16
+            };
+            let Some(from) = grid
+                .cells()
+                .filter(|&cell| walkable(grid, cell) && !occupied.contains(&cell))
+                .min_by_key(|&cell| (at(cell).xz().distance_squared(target) * 100.) as u32)
+            else {
+                continue;
+            };
+            occupied.push(from);
+            let phase = phase + group as f32 * 2.23;
+            let step = crate::details::cell_hash(from);
+            commands
+                .spawn((
+                    Deer {
+                        from,
+                        to: next_cell(grid, from, from, step),
+                        step,
+                        progress: 0.0,
+                        speed,
                         phase,
+                        rest: 0.,
+                        stride: phase,
+                        motion: 0.,
                     },
-                    Transform::from_translation(head_pivot),
+                    Transform::from_translation(at(from))
+                        .with_scale(Vec3::splat(0.96 + phase.sin() * 0.08)),
                     Visibility::Inherited,
                 ))
-                .with_children(|head| {
-                    head.spawn((Mesh3d(head_fur_mesh), MeshMaterial3d(fur_mat.clone())));
-                    head.spawn((Mesh3d(head_gloss_mesh), MeshMaterial3d(gloss_mat.clone())));
-                    head.spawn((Mesh3d(head_glint_mesh), MeshMaterial3d(glint_mat.clone())));
-                    if let Some(antlers) = antler_mesh {
-                        head.spawn((Mesh3d(antlers), MeshMaterial3d(bone_mat.clone())));
+                .with_children(|deer| {
+                    deer.spawn((Mesh3d(torso_mesh.clone()), MeshMaterial3d(fur_mat.clone())));
+
+                    // Articulated expressive head
+                    deer.spawn((
+                        HeadBob {
+                            base: head_pivot,
+                            phase,
+                        },
+                        Transform::from_translation(head_pivot),
+                        Visibility::Inherited,
+                    ))
+                    .with_children(|head| {
+                        head.spawn((
+                            Mesh3d(head_fur_mesh.clone()),
+                            MeshMaterial3d(fur_mat.clone()),
+                        ));
+                        head.spawn((
+                            Mesh3d(head_gloss_mesh.clone()),
+                            MeshMaterial3d(gloss_mat.clone()),
+                        ));
+                        head.spawn((
+                            Mesh3d(head_glint_mesh.clone()),
+                            MeshMaterial3d(glint_mat.clone()),
+                        ));
+                        if let Some(antlers) = antler_mesh.clone() {
+                            head.spawn((Mesh3d(antlers), MeshMaterial3d(bone_mat.clone())));
+                        }
+                    });
+
+                    // Articulated fluffy tail
+                    deer.spawn((
+                        TailWag {
+                            base_pitch: 0.24,
+                            phase,
+                        },
+                        Transform::from_translation(tail_pivot)
+                            .with_rotation(Quat::from_rotation_x(0.24)),
+                        Visibility::Inherited,
+                    ))
+                    .with_children(|tail| {
+                        tail.spawn((Mesh3d(tail_mesh.clone()), MeshMaterial3d(fur_mat.clone())));
+                    });
+
+                    // 4 sculpted articulated legs with hooves
+                    for side in [-1.0_f32, 1.0] {
+                        for &(z, hind) in &[(-0.175_f32, true), (0.155_f32, false)] {
+                            let leg_fur = if hind { &hind_fur } else { &front_fur };
+                            let leg_hoof = if hind { &hind_hoof } else { &front_hoof };
+                            deer.spawn((
+                                Leg(side, if hind { 1.45 } else { 0. }),
+                                Transform::from_xyz(side * 0.072 * s, 0.328 * s, z * s),
+                                Visibility::Inherited,
+                            ))
+                            .with_children(|leg| {
+                                leg.spawn((
+                                    Mesh3d(leg_fur.clone()),
+                                    MeshMaterial3d(fur_mat.clone()),
+                                ));
+                                leg.spawn((
+                                    Mesh3d(leg_hoof.clone()),
+                                    MeshMaterial3d(hoof_mat.clone()),
+                                ));
+                            });
+                        }
                     }
                 });
-
-                // Articulated fluffy tail
-                deer.spawn((
-                    TailWag {
-                        base_pitch: 0.24,
-                        phase,
-                    },
-                    Transform::from_translation(tail_pivot)
-                        .with_rotation(Quat::from_rotation_x(0.24)),
-                    Visibility::Inherited,
-                ))
-                .with_children(|tail| {
-                    tail.spawn((Mesh3d(tail_mesh), MeshMaterial3d(fur_mat.clone())));
-                });
-
-                // 4 sculpted articulated legs with hooves
-                for side in [-1.0_f32, 1.0] {
-                    for &(z, hind) in &[(-0.175_f32, true), (0.155_f32, false)] {
-                        let leg_fur = if hind { &hind_fur } else { &front_fur };
-                        let leg_hoof = if hind { &hind_hoof } else { &front_hoof };
-                        deer.spawn((
-                            Leg(side * z.signum(), phase),
-                            Transform::from_xyz(side * 0.072 * s, 0.328 * s, z * s),
-                            Visibility::Inherited,
-                        ))
-                        .with_children(|leg| {
-                            leg.spawn((
-                                Mesh3d(leg_fur.clone()),
-                                MeshMaterial3d(fur_mat.clone()),
-                            ));
-                            leg.spawn((
-                                Mesh3d(leg_hoof.clone()),
-                                MeshMaterial3d(hoof_mat.clone()),
-                            ));
-                        });
-                    }
-                }
-            });
+        }
     }
 }
 
@@ -1010,11 +1074,31 @@ fn walkable(grid: &WorldGrid, cell: CellCoord) -> bool {
 }
 
 fn next_cell(grid: &WorldGrid, from: CellCoord, previous: CellCoord, step: u32) -> CellCoord {
-    (0..4)
-        .filter_map(|i| neighbor(grid, from, SIDES[((i + step) % 4) as usize]))
-        .filter(|&cell| walkable(grid, cell))
-        .min_by_key(|&cell| cell == previous)
+    let heading = (at(from) - at(previous)).normalize_or_zero();
+    SIDES
+        .into_iter()
+        .chain([
+            IVec2::ONE,
+            IVec2::NEG_ONE,
+            IVec2::new(-1, 1),
+            IVec2::new(1, -1),
+        ])
+        .filter_map(|side| neighbor(grid, from, side))
+        .filter(|&cell| clear_path(grid, from, cell))
+        .max_by_key(|&cell| {
+            let alignment = heading.dot((at(cell) - at(from)).normalize());
+            let noise = (crate::details::cell_hash(cell) ^ step).wrapping_mul(0x9e3779b9) >> 24;
+            (cell != previous, (alignment * 215.) as i32 + noise as i32)
+        })
         .unwrap_or(from)
+}
+
+fn clear_path(grid: &WorldGrid, from: CellCoord, to: CellCoord) -> bool {
+    walkable(grid, to)
+        && (from.x == to.x
+            || from.y == to.y
+            || (walkable(grid, CellCoord::new(from.x, to.y))
+                && walkable(grid, CellCoord::new(to.x, from.y))))
 }
 
 #[derive(Default)]
@@ -1035,23 +1119,26 @@ pub(crate) fn animate_birds(
 ) {
     let seconds = time.elapsed_secs();
     for (bird, mut transform) in &mut birds {
-        let t = seconds * 0.27 + bird.phase + TAU * 0.39;
-        let dx = -15.0 * t.sin();
-        let dz = 11.0 * t.cos();
+        let t = seconds * 0.24 + bird.phase + TAU * 0.39;
+        let drift = 1.63 * t + bird.phase * 0.3;
+        let dx = -15.0 * t.sin() + 4.89 * drift.cos();
+        let dz = 11.0 * t.cos() - 3.26 * drift.sin();
         let yaw = dx.atan2(dz);
         // Subtle inward banking tilt as the flock circles over the farm
-        let bank = -0.22;
+        let bank = 0.23 + 0.15 * (t * 2.0 - drift).sin();
         transform.translation = Vec3::new(
-            bird.center.x + t.cos() * 15.0,
-            3.8 + (t * 2.0).sin() * 0.22,
-            bird.center.y + t.sin() * 11.0,
+            bird.center.x + t.cos() * 15.0 + 3. * drift.sin(),
+            3.8 + (t * 2.0).sin() * 0.46 + 0.19 * (drift * 3.).cos(),
+            bird.center.y + t.sin() * 11.0 + 2. * drift.cos(),
         );
         transform.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(bank);
     }
     for (wing, mut transform) in &mut wings {
         // Organic flap cadence: swift downstroke, smooth lofted upstroke
-        let wave = (seconds * 11.5 + wing.1 * 15.0).sin();
-        transform.rotation = Quat::from_rotation_z(wing.0 * (wave * 0.62 - 0.08));
+        let beat = seconds * (11.5 + wing.1.sin()) + wing.1 * 15.;
+        let effort = ((seconds * 1.24 + wing.1 * 6.).cos() * 1.3 + 0.55).clamp(0., 1.);
+        let wave = (beat + 0.25 * beat.sin()).sin();
+        transform.rotation = Quat::from_rotation_z(wing.0 * (0.12 + effort * (wave * 0.62 - 0.20)));
     }
 }
 
@@ -1066,20 +1153,33 @@ pub(crate) fn animate_deer(
     let grid = &world.0.grid;
     let dt = time.delta_secs();
     let elapsed = time.elapsed_secs();
-    let mut walking = false;
-
     for (mut deer, mut transform, mut visibility) in &mut deer {
-        if !walkable(grid, deer.to) {
+        if !clear_path(grid, deer.from, deer.to) || deer.to == deer.from {
             deer.to = next_cell(grid, deer.from, deer.to, deer.step);
             deer.progress = 0.0;
         }
-        deer.progress += dt * deer.speed;
+        deer.rest = (deer.rest - dt).max(0.);
+        let target_speed = if deer.rest > 0. || deer.to == deer.from {
+            0.
+        } else {
+            0.84 + 0.16 * (elapsed * 1.37 + deer.phase).sin()
+        };
+        deer.motion += (target_speed - deer.motion) * (1. - (-7. * dt).exp());
+        let distance = dt * deer.speed * deer.motion;
+        deer.stride = (deer.stride + distance * TAU / (0.68 * transform.scale.x)) % TAU;
+        let length = at(deer.from).distance(at(deer.to)).max(1.);
+        deer.progress += distance / length;
         if deer.progress >= 1.0 {
             let previous = deer.from;
             deer.from = deer.to;
             deer.step = deer.step.wrapping_add(1);
             deer.to = next_cell(grid, deer.from, previous, deer.step);
-            deer.progress = deer.progress.fract();
+            deer.progress =
+                deer.progress.fract() * length / at(deer.from).distance(at(deer.to)).max(1.);
+            let roll = crate::details::cell_hash(deer.from) ^ deer.step;
+            if roll.is_multiple_of(5) {
+                deer.rest = 1.7 + (roll >> 8) as u8 as f32 * 0.013;
+            }
         }
         *visibility = if walkable(grid, deer.from) {
             Visibility::Inherited
@@ -1088,17 +1188,12 @@ pub(crate) fn animate_deer(
         };
         let start = at(deer.from);
         let end = at(deer.to);
-        let step_bob = if start != end {
-            ((elapsed * 10.0 + deer.phase) * 2.0).sin().abs() * 0.016
-        } else {
-            0.0
-        };
+        let step_bob = (1. + (deer.stride * 2.).cos()) * 0.005 * deer.motion;
         transform.translation = start.lerp(end, deer.progress) + Vec3::Y * step_bob;
         if start != end {
-            walking = true;
             let delta = end - start;
             let target = Quat::from_rotation_y(delta.x.atan2(delta.z));
-            let turn = (dt * 7.5).clamp(0.0, 1.0);
+            let turn = 1. - (-dt * 5.8).exp();
             transform.rotation = if transform.rotation == Quat::IDENTITY && elapsed <= dt * 1.5 {
                 target
             } else {
@@ -1107,25 +1202,28 @@ pub(crate) fn animate_deer(
         }
     }
 
-    for (leg, mut transform) in &mut legs {
-        transform.rotation = Quat::from_rotation_x(if walking {
-            leg.0 * (elapsed * 10.0 + leg.1).sin() * 0.36
-        } else {
-            0.0
-        });
-    }
-    for (head, mut transform) in &mut heads {
-        let sway = (elapsed * 2.2 + head.phase).sin();
-        let nod = if walking {
-            (elapsed * 10.0 + head.phase).cos() * 0.075
-        } else {
-            (elapsed * 1.4 + head.phase).sin() * 0.04
+    for (parent, leg, mut transform) in &mut legs {
+        let Ok((actor, _, _)) = deer.get(parent.parent()) else {
+            continue;
         };
-        transform.translation = head.base + Vec3::Y * (nod * 0.10);
-        transform.rotation = Quat::from_rotation_y(sway * 0.16) * Quat::from_rotation_x(nod);
+        let angle = actor.stride + leg.1;
+        transform.rotation = Quat::from_rotation_x(leg.0 * angle.sin() * 0.36 * actor.motion);
+        transform.scale.y = 1. - (leg.0 * angle.cos()).min(0.).abs() * 0.11 * actor.motion;
+    }
+    for (parent, head, mut transform) in &mut heads {
+        let Ok((actor, _, _)) = deer.get(parent.parent()) else {
+            continue;
+        };
+        let sway = (elapsed * 1.24 + head.phase).sin();
+        let idle = 1. - actor.motion;
+        let nod = actor.stride.cos() * 0.065 * actor.motion + idle * (0.29 + sway * 0.21);
+        transform.translation = head.base - Vec3::Y * (nod * 0.06);
+        transform.rotation =
+            Quat::from_rotation_y(sway * (0.09 + idle * 0.38)) * Quat::from_rotation_x(nod);
     }
     for (tail, mut transform) in &mut tails {
-        let wag = (elapsed * 6.5 + tail.phase).sin() * 0.22;
+        let wag =
+            (elapsed * 9.5 + tail.phase).sin() * 0.32 * (elapsed * 1.8 + tail.phase).cos().powi(8);
         transform.rotation = Quat::from_rotation_x(tail.base_pitch) * Quat::from_rotation_y(wag);
     }
 }
@@ -1156,7 +1254,11 @@ mod tests {
             !positions.is_empty() && positions.len().is_multiple_of(3),
             "{label}: invalid triangle count"
         );
-        assert_eq!(positions.len(), normals.len(), "{label}: normal count mismatch");
+        assert_eq!(
+            positions.len(),
+            normals.len(),
+            "{label}: normal count mismatch"
+        );
         assert_eq!(positions.len(), uvs.len(), "{label}: uv count mismatch");
         for (i, n) in normals.iter().enumerate() {
             let len = Vec3::from_array(*n).length();
@@ -1166,7 +1268,10 @@ mod tests {
             );
         }
         for uv in uvs {
-            assert!(uv[0].is_finite() && uv[1].is_finite(), "{label}: non-finite uv");
+            assert!(
+                uv[0].is_finite() && uv[1].is_finite(),
+                "{label}: non-finite uv"
+            );
         }
     }
 
@@ -1249,6 +1354,9 @@ mod tests {
                     progress: 0.0,
                     speed: 0.80,
                     phase: 0.0,
+                    rest: 0.,
+                    stride: 0.,
+                    motion: 0.,
                 },
                 Transform::default(),
                 Visibility::Inherited,
@@ -1273,6 +1381,7 @@ mod tests {
                 Transform::default(),
             ))
             .id();
+        world.entity_mut(deer).add_children(&[leg, head, tail]);
         let actors = [bird, wing, deer, leg, head, tail];
         let poses = |app: &App| actors.map(|entity| *app.world().get::<Transform>(entity).unwrap());
         let step = |app: &mut App, millis| {
@@ -1300,6 +1409,16 @@ mod tests {
             app.world().resource::<Time<FaunaClock>>().elapsed(),
             Duration::from_millis(200)
         );
+    }
+
+    #[test]
+    fn deer_cannot_cut_across_a_blocked_corner() {
+        let mut grid = WorldGrid::new(3, 3);
+        let start = CellCoord::new(0, 0);
+        let end = CellCoord::new(1, 1);
+        assert!(clear_path(&grid, start, end));
+        grid.set_terrain(CellCoord::new(0, 1), TerrainKind::Water);
+        assert!(!clear_path(&grid, start, end));
     }
 
     #[test]

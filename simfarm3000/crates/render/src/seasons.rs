@@ -53,7 +53,7 @@ pub struct DebugMode {
 impl Default for DebugMode {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             speed_index: 0,
             auto_orbit: false,
             sun_yaw_deg: 0.0,
@@ -227,7 +227,7 @@ pub(crate) fn style_for(season: Season) -> SeasonStyle {
             sun_color: Color::srgb(1.00, 0.99, 0.93),
             sun_illuminance: 10_800.0,
             ambient_color: Color::srgb(0.86, 0.94, 1.00),
-            ambient_brightness: 1950.0,
+            ambient_brightness: 1720.0,
         },
         // Summer: LUSH, DEEP, VIVID GREEN everywhere!
         Season::Summer => SeasonStyle {
@@ -251,7 +251,7 @@ pub(crate) fn style_for(season: Season) -> SeasonStyle {
             sun_color: Color::srgb(1.00, 0.96, 0.87),
             sun_illuminance: 11_400.0,
             ambient_color: Color::srgb(0.88, 0.94, 1.00),
-            ambient_brightness: 1960.0,
+            ambient_brightness: 1770.0,
         },
         // Autumn: vibrant tapestry of Golden Yellow, Crimson Red, Burnt Orange, Ruby & Amber + Green Pines/Araucárias!
         Season::Autumn => SeasonStyle {
@@ -275,7 +275,7 @@ pub(crate) fn style_for(season: Season) -> SeasonStyle {
             sun_color: Color::srgb(1.00, 0.88, 0.72),
             sun_illuminance: 9_900.0,
             ambient_color: Color::srgb(0.94, 0.88, 0.84),
-            ambient_brightness: 1800.0,
+            ambient_brightness: 1610.0,
         },
         // Winter: shedding trees expose bare branches while remaining trees & snowy pines/Araucárias turn crisp snow-white!
         Season::Winter => SeasonStyle {
@@ -296,10 +296,10 @@ pub(crate) fn style_for(season: Season) -> SeasonStyle {
             grass_tint: Color::srgb(1.24, 1.30, 1.38),
             lawn_tint: Color::srgb(0.98, 1.00, 1.04),
             water_tint: Color::srgb(0.84, 0.94, 1.08),
-            sun_color: Color::srgb(0.90, 0.95, 1.00),
+            sun_color: Color::srgb(1.00, 0.96, 0.90),
             sun_illuminance: 9_400.0,
-            ambient_color: Color::srgb(0.84, 0.92, 1.00),
-            ambient_brightness: 2150.0,
+            ambient_color: Color::srgb(0.78, 0.89, 1.00),
+            ambient_brightness: 1820.0,
         },
     }
 }
@@ -345,16 +345,15 @@ pub(crate) fn debug_and_season_input(
         preview.cycle();
     }
 
-    if !debug.enabled {
-        return;
-    }
-
     // Simulation speed controls: `-` slower, `=` faster
     if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
         debug.speed_index = debug.speed_index.saturating_sub(1);
     }
     if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
         debug.speed_index = (debug.speed_index + 1).min(SPEED_MULTIPLIERS.len() - 1);
+    }
+    if !debug.enabled {
+        return;
     }
     // Time jump shortcuts: `N` = +1 day, `M` = +1 month (28 days)
     if keys.just_pressed(KeyCode::KeyN) {
@@ -582,7 +581,7 @@ pub(crate) fn sync_season(
     }
 
     let sun_rot = Quat::from_rotation_y(debug.displayed_sun_yaw_deg.to_radians());
-    let sun_pos = sun_rot * Vec3::new(-5.0, 8.0, 4.0);
+    let sun_pos = sun_rot * Vec3::new(-5.0, 7.2, 4.0);
     for (mut sun, mut transform) in &mut suns {
         sun.color = style.sun_color;
         sun.illuminance = style.sun_illuminance;

@@ -76,6 +76,7 @@ fn cell_hash(cell: CellCoord) -> u32 {
 
 pub(crate) fn setup(
     mut commands: Commands,
+    palette: Option<Res<crate::seasons::SeasonalPalette>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -89,7 +90,11 @@ pub(crate) fn setup(
     ];
     let stubble_mesh = meshes.add(corn_stubble_mesh());
 
+    let soil = palette.as_ref().and_then(|p| p.bare_soil_material.as_ref())
+        .and_then(|handle| materials.get(handle))
+        .and_then(|m| m.base_color_texture.clone());
     let furrow_material = materials.add(StandardMaterial {
+        base_color_texture: soil,
         base_color: Color::WHITE,
         perceptual_roughness: 0.94,
         reflectance: 0.04,
@@ -615,16 +620,16 @@ impl MeshBuilder {
 /// continuous dark moist farmland rows.
 pub(crate) fn furrow_bed_mesh() -> Mesh {
     let mut b = MeshBuilder::new();
-    let trough = MeshBuilder::srgb(68, 44, 27);
-    let slope = MeshBuilder::srgb(98, 65, 40);
-    let crest = MeshBuilder::srgb(126, 86, 54);
+    let trough = MeshBuilder::srgb(109, 87, 69);
+    let slope = MeshBuilder::srgb(170, 145, 122);
+    let crest = MeshBuilder::srgb(223, 194, 159);
 
     // Subtle dark soil base sheet keeping troughs richly grounded at y = 0.0.
     b.push_quad(
-        Vec3::new(-0.49, 0.0, -0.49),
-        Vec3::new(-0.49, 0.0, 0.49),
-        Vec3::new(0.49, 0.0, 0.49),
-        Vec3::new(0.49, 0.0, -0.49),
+        Vec3::new(-0.5, 0.0, -0.5),
+        Vec3::new(-0.5, 0.0, 0.5),
+        Vec3::new(0.5, 0.0, 0.5),
+        Vec3::new(0.5, 0.0, -0.5),
         trough,
         trough,
         trough,
@@ -632,12 +637,12 @@ pub(crate) fn furrow_bed_mesh() -> Mesh {
     );
 
     const RIDGE_XS: [f32; 3] = [-0.31, 0.0, 0.31];
-    const Z_STEPS: [f32; 5] = [-0.49, -0.245, 0.0, 0.245, 0.49];
+    const Z_STEPS: [f32; 5] = [-0.5, -0.25, 0.0, 0.25, 0.5];
 
     for (ri, &rx) in RIDGE_XS.iter().enumerate() {
         let profile = |z: f32, zi: usize| -> [Vec3; 4] {
             // Subtle organic loam ripple along the ridge crest so rows feel hand-plowed.
-            let ripple = ((ri as f32 * 1.9 + zi as f32 * 1.4).sin()) * 0.005;
+            let ripple = (ri as f32 * 1.9 + (zi % 4) as f32 * 1.4).sin() * 0.005;
             let h = 0.048 + ripple;
             [
                 Vec3::new(rx - 0.145, 0.0, z),
@@ -658,7 +663,8 @@ pub(crate) fn furrow_bed_mesh() -> Mesh {
         }
     }
 
-    b.finish()
+    let uv: Vec<_> = b.positions.iter().map(|[x, _, z]| [x + 0.5, z + 0.5]).collect();
+    b.finish().with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
 }
 
 /// Sculpted low-poly 3D corn cluster for each of the 5 `CornStage`s.
@@ -1033,7 +1039,9 @@ mod tests {
 
     #[test]
     fn sculpted_corn_meshes_are_grounded_and_grow_monotonically() {
-        let (furrow_min, furrow_max) = mesh_bounds_and_verify(&furrow_bed_mesh());
+        let bed = furrow_bed_mesh();
+        assert_eq!(bed.attribute(Mesh::ATTRIBUTE_UV_0).unwrap().len(), bed.count_vertices());
+        let (furrow_min, furrow_max) = mesh_bounds_and_verify(&bed);
         assert!(furrow_min >= -0.001 && furrow_max > 0.03);
 
         let stages = [
@@ -1179,6 +1187,7 @@ mod tests {
             .add_systems(Update, (crop_pilot_input, sync_crops).chain());
 
         // Start in warm Summer so G (+7d) advances corn stages every press.
+        app.world_mut().resource_mut::<DebugMode>().enabled = true;
         app.world_mut()
             .resource_mut::<SimWorld>()
             .0

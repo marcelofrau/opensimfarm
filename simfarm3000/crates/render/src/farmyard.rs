@@ -313,10 +313,15 @@ impl FarmMesh {
         top_col: Vec3,
         seed: u32,
     ) {
-        const SIDES: usize = 8;
+        const SIDES: usize = 12;
         let u_off = hash_unit(seed, 31) * 1.9;
         let v_off = hash_unit(seed, 67) * 1.9;
-        let uv_scale = 0.72;
+        // Sample mineral grain within a painted stone instead of tiling whole cobbles on each face.
+        let uv_scale = 2.35;
+        let shoulder_scale = 0.62 + hash_unit(seed, 88) * 0.12;
+        let moss = Vec3::new(0.33, 0.43, 0.092);
+        let damp = hash_unit(seed, 94);
+        let mut crown = [top_col; SIDES];
 
         let mut bot = [Vec3::ZERO; SIDES];
         let mut mid = [Vec3::ZERO; SIDES];
@@ -327,47 +332,59 @@ impl FarmMesh {
             let sa = ang.sin();
             let sx = ca.signum() * ca.abs().powf(0.84);
             let sz = sa.signum() * sa.abs().powf(0.84);
-            let jitter = 0.88 + hash_unit(seed, i as u32 + 11) * 0.24;
+            let jitter = 0.97 + 0.05 * (ang * 3.0 + u_off * 5.0).sin() + hash_unit(seed, i as u32 + 11) * 0.06;
             let px = sx * rx * jitter;
             let pz = sz * rz * jitter;
-            bot[i] = center + rot * Vec3::new(px * 0.88, 0.0, pz * 0.88);
-            mid[i] = center + rot * Vec3::new(px * 1.04, height * 0.46, pz * 1.04);
-            shoulder[i] = center + rot * Vec3::new(px * 0.72, height * 0.88, pz * 0.72);
+            bot[i] = center + rot * Vec3::new(px * 0.79, 0.0, pz * 0.79);
+            bot[i].y = bot[i].y.max(0.0);
+            let edge = hash_unit(seed, i as u32 + 17);
+            mid[i] = center + rot * Vec3::new(px, height * (0.40 + edge * 0.09), pz);
+            shoulder[i] = center + rot * Vec3::new(px * shoulder_scale, height * (0.84 + edge * 0.05), pz * shoulder_scale);
+            crown[i] = top_col.lerp(moss, ((damp + edge * 0.42 - 0.86) * 3.8).clamp(0., 1.));
         }
-        let apex = center + rot * Vec3::new(0.0, height * 1.04, 0.0);
+        let apex = center + rot * Vec3::new(rx * (hash_unit(seed, 2) - 0.5) * 0.24, height, rz * (hash_unit(seed, 4) - 0.5) * 0.24);
         let mid_col = bot_col.lerp(top_col, 0.56);
-        let hi_col = top_col * 1.05;
+        let hi_col = top_col.lerp(moss * 1.26, ((damp - 0.68) * 5.).clamp(0., 1.));
 
         let uv_side = |p: Vec3| -> [f32; 2] {
             [(p.x + p.z) / uv_scale + u_off, p.y / uv_scale + v_off]
         };
         let uv_top = |p: Vec3| -> [f32; 2] { [p.x / uv_scale + u_off, p.z / uv_scale + v_off] };
 
+        // Use the same ellipsoid normal on either side of each UV seam.
+        let radii = Vec3::new(rx, height * 0.55, rz);
+        let normal = |p: Vec3| {
+            let local = rot.inverse() * (p - center) - Vec3::Y * height * 0.45;
+            rot * (local / (radii * radii)).normalize_or(Vec3::Y)
+        };
+        let mut face = |points: [Vec3; 3], colors, uv| {
+            self.push_tri_smooth(points, points.map(normal), colors, uv);
+        };
         for i in 0..SIDES {
             let j = (i + 1) % SIDES;
-            self.push_tri(
+            face(
                 [bot[i], mid[i], bot[j]],
                 [bot_col, mid_col, bot_col],
                 [uv_side(bot[i]), uv_side(mid[i]), uv_side(bot[j])],
             );
-            self.push_tri(
+            face(
                 [bot[j], mid[i], mid[j]],
                 [bot_col, mid_col, mid_col],
                 [uv_side(bot[j]), uv_side(mid[i]), uv_side(mid[j])],
             );
-            self.push_tri(
+            face(
                 [mid[i], shoulder[i], mid[j]],
-                [mid_col, top_col, mid_col],
+                [mid_col, crown[i], mid_col],
                 [uv_side(mid[i]), uv_side(shoulder[i]), uv_side(mid[j])],
             );
-            self.push_tri(
+            face(
                 [mid[j], shoulder[i], shoulder[j]],
-                [mid_col, top_col, top_col],
+                [mid_col, crown[i], crown[j]],
                 [uv_side(mid[j]), uv_side(shoulder[i]), uv_side(shoulder[j])],
             );
-            self.push_tri(
+            face(
                 [apex, shoulder[j], shoulder[i]],
-                [hi_col, top_col, top_col],
+                [hi_col, crown[j], crown[i]],
                 [uv_top(apex), uv_top(shoulder[j]), uv_top(shoulder[i])],
             );
         }
@@ -427,22 +444,22 @@ pub(crate) fn sculpt_cottage_wall_run(length: f32, along_x: bool, seed: u32) -> 
         Vec3::ZERO,
         core_hx,
         core_hz,
-        0.145,
+        0.205,
         0.82,
-        Vec3::new(0.76, 0.72, 0.65),
-        Vec3::new(0.88, 0.84, 0.76),
+        Vec3::new(0.12, 0.10, 0.08),
+        Vec3::new(0.29, 0.25, 0.19),
     );
 
     // Storybook cottage cobble palette: warm limestone, honey sandstone, soft dove grey, pale cream
     let palette = [
-        (Vec3::new(0.90, 0.86, 0.78), Vec3::new(1.12, 1.07, 0.96)), // warm cream limestone
-        (Vec3::new(0.82, 0.83, 0.80), Vec3::new(1.02, 1.03, 0.99)), // soft dove grey cobble
-        (Vec3::new(0.92, 0.83, 0.71), Vec3::new(1.14, 1.04, 0.89)), // honey sandstone
-        (Vec3::new(0.84, 0.86, 0.75), Vec3::new(1.03, 1.05, 0.91)), // faint sage-moss stone
+        (Vec3::new(0.38, 0.32, 0.26), Vec3::new(1.08, 1.02, 0.94)), // warm cream limestone
+        (Vec3::new(0.16, 0.17, 0.21), Vec3::new(0.62, 0.71, 0.84)), // soft dove grey cobble
+        (Vec3::new(0.35, 0.19, 0.11), Vec3::new(0.98, 0.70, 0.49)), // honey sandstone
+        (Vec3::new(0.21, 0.22, 0.15), Vec3::new(0.70, 0.75, 0.58)), // faint sage-moss stone
     ];
 
-    let moss_lo = srgb(68, 122, 52);
-    let moss_hi = srgb(112, 168, 72);
+    let moss_lo = srgb(64, 73, 28);
+    let moss_hi = srgb(142, 155, 57);
     let flower_cols = [
         srgb(250, 214, 72),  // warm buttercup yellow
         srgb(244, 152, 178), // soft cottage rose pink
@@ -456,29 +473,31 @@ pub(crate) fn sculpt_cottage_wall_run(length: f32, along_x: bool, seed: u32) -> 
     let mut idx = 0_u32;
 
     while cursor < end {
-        let s = seed.wrapping_mul(41) + idx * 29 + 13;
+        let s = seed.wrapping_mul(41).wrapping_add(idx * 29 + 13);
         let remain = end - cursor;
         // Organic mix: ~40% big plump feature boulder spanning full height, ~60% stacked pair of cozy cobbles!
-        let big_boulder = hash_unit(s, 1) < 0.38 && remain > 0.34;
+        let big_boulder = hash_unit(s, 1) < 0.32 && remain > 0.27;
         let span = if big_boulder {
-            (0.32 + hash_unit(s, 3) * 0.16).min(remain)
+            (0.27 + hash_unit(s, 3) * 0.14).min(remain)
         } else {
-            (0.20 + hash_unit(s, 3) * 0.14).min(remain)
+            (0.14 + hash_unit(s, 3) * 0.19).min(remain)
         };
+        let span = if remain - span < 0.095 { remain } else { span };
         let center_along = cursor + span * 0.5;
         let across_jitter = (hash_unit(s, 5) - 0.5) * 0.032;
-        let (bot_c, top_c) = palette[((s >> 2) as usize) % palette.len()];
+        let (bot_c, top_c) = palette[(hash_unit(s, 23) * 3.999) as usize];
+        let height = 0.265 + hash_unit(s, 9) * 0.085 + (center_along * 3.2).sin() * 0.018;
 
         if big_boulder {
             let rx = span * 0.56;
             let rz = 0.125 + hash_unit(s, 7) * 0.025;
             let (hx, hz) = if along_x { (rx, rz) } else { (rz, rx) };
-            let h = 0.195 + hash_unit(s, 9) * 0.042;
+            let h = height;
             let tilt = Quat::from_euler(
                 EulerRot::YXZ,
                 (hash_unit(s, 11) - 0.5) * 0.14,
-                (hash_unit(s, 13) - 0.5) * 0.07,
-                (hash_unit(s, 15) - 0.5) * 0.07,
+                (hash_unit(s, 13) - 0.5) * 0.26,
+                (hash_unit(s, 15) - 0.5) * 0.26,
             );
             stone.add_cobble(
                 to_world(center_along, 0.0, across_jitter),
@@ -495,7 +514,7 @@ pub(crate) fn sculpt_cottage_wall_run(length: f32, along_x: bool, seed: u32) -> 
             let rx = span * 0.56;
             let rz = 0.120 + hash_unit(s, 7) * 0.022;
             let (hx, hz) = if along_x { (rx, rz) } else { (rz, rx) };
-            let h_low = 0.115 + hash_unit(s, 9) * 0.026;
+            let h_low = height * (0.42 + 0.29 * hash_unit(s, 27));
             stone.add_cobble(
                 to_world(center_along, 0.0, across_jitter),
                 hx,
@@ -512,10 +531,10 @@ pub(crate) fn sculpt_cottage_wall_run(length: f32, along_x: bool, seed: u32) -> 
             let (ubot, utop) = palette[((s2 >> 1) as usize) % palette.len()];
             let top_along = (center_along + (hash_unit(s2, 3) - 0.5) * 0.06)
                 .clamp(-length * 0.48, length * 0.48);
-            let urx = span * (0.48 + hash_unit(s2, 5) * 0.12);
+            let urx = span * (0.52 + hash_unit(s2, 5) * 0.15);
             let urz = 0.098 + hash_unit(s2, 7) * 0.020;
             let (uhx, uhz) = if along_x { (urx, urz) } else { (urz, urx) };
-            let h_top = 0.092 + hash_unit(s2, 9) * 0.032;
+            let h_top = height - h_low * 0.82;
             stone.add_cobble(
                 to_world(top_along, h_low * 0.82, -across_jitter * 0.5),
                 uhx,
@@ -554,12 +573,17 @@ pub(crate) fn sculpt_cottage_wall_run(length: f32, along_x: bool, seed: u32) -> 
                     fcol * 1.10,
                 );
             }
-        } else if deco_roll > 0.84 {
+        }
+        if hash_unit(s, 94) > 0.72 || hash_unit(s.wrapping_add(197), 94) > 0.82 {
             // Soft moss pillow draped over a stone joint on top of the wall
-            let top_moss = to_world(center_along, 0.175, (hash_unit(s, 59) - 0.5) * 0.04);
-            flora.add_tuft_puff(top_moss, 0.046, 0.032, moss_lo, moss_hi * 1.06);
+            for k in 0..4 {
+                let offset = (hash_unit(s, 59 + k) - 0.5) * span * 0.54;
+                let top_moss = to_world(center_along + offset, height - 0.045, (hash_unit(s, 64 + k) - 0.5) * 0.11);
+                flora.add_tuft_puff(top_moss, 0.048 + hash_unit(s, 70 + k) * 0.044, 0.06, moss_lo, moss_hi);
+            }
         }
 
+        if span == remain { break; }
         cursor += span * 0.94;
         idx += 1;
     }
@@ -608,6 +632,19 @@ pub(crate) fn sculpt_feathered_lawn(w: f32, d: f32, tile: f32) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+}
+
+pub(crate) fn gables() -> Mesh {
+    let mut mesh = FarmMesh::default();
+    for z in [-0.43, 0.43] {
+        let x = z * 0.85;
+        mesh.push_tri(
+            [Vec3::new(-x, 0.94, z), Vec3::new(x, 0.94, z), Vec3::new(0.0, 1.11, z)],
+            [Vec3::ONE, Vec3::ONE, Vec3::splat(0.58)],
+            [[0.0, 0.36], [1.0, 0.36], [0.5, 0.0]],
+        );
+    }
+    mesh.finish()
 }
 
 /// Sculpt a multi-course stacked rustic stone corner or entrance gatepost pillar grounded at `y = 0.0`,

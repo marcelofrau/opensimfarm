@@ -105,6 +105,8 @@ pub fn setup_tiles(
     // Smooth vector 3D selection & build-preview overlays (zero pixel stair-stepping at any zoom!)
     let preview_mat = |materials: &mut Assets<StandardMaterial>, color: Color| {
         materials.add(StandardMaterial {
+            // Sort every preview cell after the blended soil and lawn, including the far leg of a drag.
+            depth_bias: 64.0,
             base_color: color,
             unlit: true,
             alpha_mode: AlphaMode::Blend,
@@ -226,6 +228,10 @@ pub fn sync_tiles(
                     .into_iter()
                     .filter_map(|side| neighbor(grid, cell, side)),
             );
+            // Mixed road connections also depend on the diagonal surface.
+            dirty.extend([IVec2::ONE, IVec2::NEG_ONE, IVec2::new(1, -1), IVec2::new(-1, 1)]
+                .into_iter().filter_map(|dir| neighbor(grid, cell, dir))
+                .filter(|&c| matches!(grid.feature(c), Some(sf3k_sim::CellObject::PavedRoad | sf3k_sim::CellObject::DirtRoad))));
         }
     }
     for cell in dirty {

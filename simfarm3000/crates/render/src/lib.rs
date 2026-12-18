@@ -66,7 +66,7 @@ impl Plugin for RenderPlugin {
             .init_resource::<Time<fauna::FaunaClock>>()
             .add_message::<SimCommandIssued>()
             .add_message::<SimWorldChanged>()
-            .add_systems(Startup, (setup_camera, setup_tiles, crops3d::setup))
+            .add_systems(Startup, (setup_camera, setup_tiles, crops3d::setup.after(setup_tiles)))
             .add_systems(
                 Update,
                 (
