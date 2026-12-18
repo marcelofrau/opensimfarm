@@ -6,7 +6,7 @@ use sf3k_audio::AudioPlugin;
 use sf3k_render::{
     FarmPaused, RenderPlugin, SimCommandIssued, SimWorld, SimWorldChanged, drag_input, sync_tiles,
 };
-use sf3k_sim::{TICKS_PER_SECOND, step};
+use sf3k_sim::{CornStage, TICKS_PER_DAY, TICKS_PER_SECOND, WaterAlert, step};
 use sf3k_ui::{DebugHud, UiPlugin};
 
 #[derive(Resource)]
@@ -84,17 +84,20 @@ fn sample_performance(
         .as_deref()
         .map(|d| (d.enabled, d.speed_multiplier(), d.auto_orbit, d.sun_yaw_deg))
         .unwrap_or((false, 1, false, 0.0));
+    let crop_status = format_crop_status(&world.0);
     if metrics.season_label != season_label
         || metrics.debug_enabled != debug_enabled
         || metrics.speed_multiplier != speed_multiplier
         || metrics.auto_orbit != auto_orbit
         || (metrics.sun_yaw_deg - sun_yaw_deg).abs() > 0.1
+        || metrics.crop_status != crop_status
     {
         metrics.season_label = season_label;
         metrics.debug_enabled = debug_enabled;
         metrics.speed_multiplier = speed_multiplier;
         metrics.auto_orbit = auto_orbit;
         metrics.sun_yaw_deg = sun_yaw_deg;
+        metrics.crop_status = crop_status;
     }
     if metrics.paused != paused.0 {
         metrics.paused = paused.0;
@@ -117,6 +120,75 @@ fn sample_performance(
             ..PerfSample::default()
         };
     }
+}
+
+fn format_crop_status(world: &sf3k_sim::WorldState) -> String {
+    let day = world.tick / TICKS_PER_DAY;
+    let weather = world.climate().weather(world.seed, day);
+    let field_count = world.fields().len();
+    let header = format!(
+        "Farm: ${}  |  Temp {}F  |  Fields {field_count}",
+        world.cash, weather.temperature_f
+    );
+    let Some(field) = world
+        .fields()
+        .iter()
+        .find(|f| world.corn_stage(f.id).is_some())
+        .or_else(|| world.fields().first())
+    else {
+        return header;
+    };
+    let stage = match world.corn_stage(field.id) {
+        Some(CornStage::Seedling) => "Seedling",
+        Some(CornStage::Sprout) => "Sprout",
+        Some(CornStage::Growing) => "Growing",
+        Some(CornStage::Mature) => "Mature",
+        Some(CornStage::Ripe) => "RIPE!",
+        None => "Tilled/Harvested",
+    };
+    let cells = field.bounds.cells();
+    let avg_moisture = if cells.is_empty() {
+        0
+    } else {
+        let sum: u32 = cells.iter().map(|&c| u32::from(world.grid.moisture(c))).sum();
+        (sum / cells.len() as u32) * 100 / 255
+    };
+    let soil = world.field_soil(field.id).copied().unwrap_or_default();
+    let mut flags = Vec::new();
+    if weather.temperature_f < 50 && world.corn_stage(field.id).is_some() {
+        flags.push("COLD<50F:press M");
+    }
+    if let Some(alerts) = world.field_alerts(field.id) {
+        if alerts.water == WaterAlert::Dry {
+            flags.push("DRY");
+        } else if alerts.water == WaterAlert::Excess {
+            flags.push("WET");
+        }
+        if alerts.low_nutrients {
+            flags.push("LOW-N");
+        }
+        if alerts.toxic {
+            flags.push("TOXIC");
+        }
+        if alerts.pests {
+            flags.push("PESTS");
+        }
+        if alerts.weeds {
+            flags.push("WEEDS");
+        }
+        if alerts.disease {
+            flags.push("DISEASE");
+        }
+    }
+    let alert_str = if flags.is_empty() {
+        String::new()
+    } else {
+        format!("  [{}]", flags.join(" "))
+    };
+    format!(
+        "{header}\nField #{}: {stage}  Moist {avg_moisture}%  NPK {}/{}/{}  Tox {}{alert_str}",
+        field.id, soil.nitrogen, soil.phosphorus, soil.potassium, soil.toxicity
+    )
 }
 
 fn log_frame_time(

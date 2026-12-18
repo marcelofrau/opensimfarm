@@ -1,7 +1,7 @@
 # SimFarm 3000 — Master Technical Plan (v2)
 
-Status: **M1 visual direction accepted on Windows (Linux validation deferred). M2 cards 2A–2E complete (50 Hz fixed farming clock, land purchase & field registration, climate profiles & BFS irrigation, corn cycle, replay CLI, save v6, 24-crop catalog); 2F agricultural/economic parity in progress.**
-Date: 2026-12-15.
+Status: **M1 visual direction accepted on Windows (Linux validation deferred). M2 cards 2A–2E plus 2F climate/water (v7) and fertility/treatments (v8) complete; 4-season stylized 3D renderer and 3D Corn Pilot (`crops3d.rs`) implemented (104 tests, 0 Clippy warnings); next up: live visual review of 3D corn, 24 playable crops, and M2 economy/town/`--report`.**
+Date: 2026-12-16.
 Decision owner: Marcelo Frauches.
 Purpose: Complete architectural contract, milestone execution blueprint, and agent-execution guide so small/specialized agents can implement SimFarm 3000 incrementally without guesswork, architectural drift, or silent regressions.
 
@@ -16,7 +16,7 @@ Use these companion specifications alongside the master plan:
 | Document | Scope | Primary Consumers |
 | --- | --- | --- |
 | [Visual and interaction atlas](simfarm-3000-interface.md) | Desktop HUD, screens, visual language, interaction states, world composition and acceptance scenes | Terra, Sol, owner |
-| [Implementation guide](../tasks/plan.md) & [ordered task cards](../tasks/todo.md) | Active milestone execution slices, historical visual-pass decisions, open code gaps, and test evidence | Terra, Sol, owner |
+| [Implementation guide](../tasks/plan.md), [ordered task cards](../tasks/todo.md) & [session handoff](../tasks/handoff.md) | Active milestone execution slices, current git/verification handoff, visual preferences, open code gaps, and test evidence | Terra, Sol, owner |
 | `docs/simfarm-3000-plan.md` (this file) | Vision, v1 review findings, architecture, crate contracts, save format, M0–M7 milestones, checklists, verification gates, agent roster | Owner, `sf3k-planner`, all agents |
 | `docs/simfarm-3000-sim-spec.md` | Complete empirical simulation rules extracted from `engine/src/game/*` with `file:line` citations, formulas, state machines, and the M5 8×8 decoupling matrix | `sf3k-sim`, `sf3k-oracle`, `sf3k-qa` |
 | [Crop parity reference](simfarm-3000-crop-parity.md) | DOS `.CRP` audit across 24 crops plus controlled Corn & Apple numeric reference traces for 2F parity | `sf3k-sim`, `sf3k-oracle`, `sf3k-qa` |

@@ -173,7 +173,7 @@ mod tests {
     fn header_contract() {
         assert_eq!(MAGIC, [0x53, 0x46, 0x33, 0x4B]);
         assert_eq!(HEADER_LEN, 4 + 4 + 4 + 4);
-        assert_eq!(CURRENT_FORMAT_VERSION, 7);
+        assert_eq!(CURRENT_FORMAT_VERSION, 8);
     }
 
     #[test]
@@ -601,5 +601,114 @@ mod tests {
             seen_seasons,
             vec![Season::Winter, Season::Spring, Season::Summer, Season::Autumn]
         );
+    }
+
+    #[test]
+    fn fertility_treatments_toxicity_and_v7_compat_survive_v8_reload() {
+        use sf3k_sim::{
+            FieldBounds, Rejection, SimCommand, SimEvent, TICKS_PER_DAY, TerrainStyle,
+            TreatmentKind, WorldGen, step,
+        };
+
+        let mut world = WorldGen {
+            seed: 5,
+            style: TerrainStyle::Rolling,
+        }
+        .generate();
+        let origin = world
+            .grid
+            .cells()
+            .find(|&cell| {
+                let bounds = FieldBounds {
+                    origin: cell,
+                    size: [8, 8].into(),
+                };
+                sf3k_sim::preview_command(&world, &SimCommand::CreateField { bounds })
+                    .rejection
+                    .is_none()
+            })
+            .expect("starting plot available");
+        let bounds = FieldBounds {
+            origin,
+            size: [8, 8].into(),
+        };
+        world.cash = 1_000;
+
+        step(
+            &mut world,
+            &[
+                SimCommand::CreateField { bounds },
+                SimCommand::BuyCornSeed,
+                SimCommand::PlantCorn { field: 1 },
+            ],
+        );
+
+        // Verify v7 legacy save compatibility round-trips byte-for-byte
+        let mut v7 = world.clone();
+        v7.format_version = 7;
+        let v7_bytes = save(&v7).unwrap();
+        assert_eq!(save(&load(&v7_bytes).unwrap().1).unwrap(), v7_bytes);
+
+        // Advance 3 weeks -> NPK drains below starting levels (180/160/160)
+        world.advance_ticks(21 * TICKS_PER_DAY);
+        let depleted = *world.field_soil(1).expect("field soil tracked");
+        assert!(depleted.nitrogen < 180);
+
+        // Reject treatment on unknown field without touching cash
+        let cash_before = world.cash;
+        let rejected = step(
+            &mut world,
+            &[SimCommand::ApplyTreatment {
+                field: 99,
+                treatment: TreatmentKind::Fertilizer,
+            }],
+        );
+        assert_eq!(
+            rejected,
+            vec![SimEvent::CommandRejected {
+                reason: Rejection::UnknownField
+            }]
+        );
+        assert_eq!(world.cash, cash_before);
+
+        // Apply Fertilizer + Pesticide + Herbicide -> refills NPK=255, adds 64 toxicity (>52 alert)
+        let events = step(
+            &mut world,
+            &[
+                SimCommand::ApplyTreatment {
+                    field: 1,
+                    treatment: TreatmentKind::Fertilizer,
+                },
+                SimCommand::ApplyTreatment {
+                    field: 1,
+                    treatment: TreatmentKind::Pesticide,
+                },
+                SimCommand::ApplyTreatment {
+                    field: 1,
+                    treatment: TreatmentKind::Herbicide,
+                },
+            ],
+        );
+        assert!(events.contains(&SimEvent::TreatmentApplied {
+            field: 1,
+            treatment: TreatmentKind::Fertilizer,
+            cost: 50,
+        }));
+        assert_eq!(world.cash, cash_before - 170);
+        let treated = *world.field_soil(1).unwrap();
+        assert_eq!((treated.nitrogen, treated.phosphorus, treated.potassium), (255, 255, 255));
+        assert_eq!(treated.toxicity, 64);
+        assert!(world.field_alerts(1).unwrap().toxic);
+
+        // Save v8, reload, and verify continuous == reloaded across 14 more days (toxicity decays!)
+        let bytes = save(&world).unwrap();
+        let (meta, mut reloaded) = load(&bytes).unwrap();
+        assert_eq!(meta.format_version, CURRENT_FORMAT_VERSION);
+        assert_eq!(reloaded.field_soil(1), Some(&treated));
+        world.advance_ticks(14 * TICKS_PER_DAY);
+        reloaded.advance_ticks(14 * TICKS_PER_DAY);
+        assert_eq!(reloaded.field_soil(1), world.field_soil(1));
+        assert_eq!(reloaded.state_hash(), world.state_hash());
+        assert!(reloaded.field_soil(1).unwrap().toxicity < treated.toxicity);
     }
 }

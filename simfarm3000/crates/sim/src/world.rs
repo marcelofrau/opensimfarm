@@ -4,14 +4,16 @@ use glam::UVec2;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgronomyProfile, BorderDitches, CellCoord, CellObject, Climate, DEFAULT_MAP_SIZE,
-    FieldAgronomy, FieldBounds, FieldId, OwnerId, PLOT_SIZE, PlotCoord, Rng, TerrainKind,
-    WeekInputs, WorldGrid, advance_week, apply_frost, evaluate_water_alert,
+    AgronomyProfile, BorderDitches, CellCoord, CellObject, Climate, DEFAULT_MAP_SIZE, FieldAlerts,
+    FieldAgronomy, FieldBounds, FieldId, OwnerId, PLOT_SIZE, PlotCoord, Rng, SoilHealth,
+    TerrainKind, TreatmentKind, WeekInputs, WorldGrid, advance_week, apply_crop_rotation,
+    apply_frost, apply_treatment, daily_soil_recovery, evaluate_field_alerts, evaluate_water_alert,
+    roll_infestation_pressures, weekly_soil_step,
 };
 
 use crate::crops::{CornStage, CornStock};
 
-pub const CURRENT_FORMAT_VERSION: u32 = 7;
+pub const CURRENT_FORMAT_VERSION: u32 = 8;
 pub const MAX_BULLDOZE_EXTENT: u32 = 64;
 pub const LAND_PRICE: i64 = 9_000;
 
@@ -57,6 +59,10 @@ pub enum SimCommand {
     SellCorn {
         units: u32,
     },
+    ApplyTreatment {
+        field: FieldId,
+        treatment: TreatmentKind,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +75,11 @@ pub enum SimEvent {
     CommandRejected { reason: Rejection },
     CornPlanted { field: FieldId },
     CornStored { field: FieldId, units: u32 },
+    TreatmentApplied {
+        field: FieldId,
+        treatment: TreatmentKind,
+        cost: i64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +133,7 @@ pub struct WorldState {
     corn: CornStock,
     pub(crate) climate: Climate,
     agronomy: BTreeMap<FieldId, FieldAgronomy>,
+    soil: BTreeMap<FieldId, SoilHealth>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +171,7 @@ impl WorldState {
             corn: CornStock::default(),
             climate: Climate::default(),
             agronomy: BTreeMap::new(),
+            soil: BTreeMap::new(),
         }
     }
 
@@ -170,7 +183,7 @@ impl WorldState {
     }
 
     pub fn encode_state(&self) -> postcard::Result<Vec<u8>> {
-        if self.format_version >= 7 {
+        if self.format_version >= 8 {
             return postcard::to_allocvec(self);
         }
         let legacy = LegacyWorld {
@@ -183,7 +196,16 @@ impl WorldState {
             rng: self.rng,
             grid: &self.grid,
         };
-        if self.format_version == 6 {
+        if self.format_version == 7 {
+            postcard::to_allocvec(&(
+                legacy,
+                &self.fields,
+                self.next_field_id,
+                &self.corn,
+                self.climate,
+                &self.agronomy,
+            ))
+        } else if self.format_version == 6 {
             postcard::to_allocvec(&(
                 legacy,
                 &self.fields,
@@ -201,20 +223,32 @@ impl WorldState {
     }
 
     pub fn decode_state(version: u32, bytes: &[u8]) -> postcard::Result<Self> {
-        if version >= 7 {
+        if version >= 8 {
             return postcard::from_bytes(bytes);
         }
-        let (legacy, fields, next_field_id, corn, climate): (
+        let (legacy, fields, next_field_id, corn, climate, agronomy): (
             LegacyWorld<WorldGrid>,
             Vec<Field>,
             FieldId,
             CornStock,
             Climate,
+            BTreeMap<FieldId, FieldAgronomy>,
         ) = match version {
-            6 => postcard::from_bytes(bytes)?,
+            7 => postcard::from_bytes(bytes)?,
+            6 => {
+                let (legacy, fields, next_field_id, corn, climate) = postcard::from_bytes(bytes)?;
+                (legacy, fields, next_field_id, corn, climate, BTreeMap::new())
+            }
             5 => {
                 let (legacy, fields, next_field_id, corn) = postcard::from_bytes(bytes)?;
-                (legacy, fields, next_field_id, corn, Climate::default())
+                (
+                    legacy,
+                    fields,
+                    next_field_id,
+                    corn,
+                    Climate::default(),
+                    BTreeMap::new(),
+                )
             }
             3..=4 => {
                 let (legacy, fields, next_field_id) = postcard::from_bytes(bytes)?;
@@ -224,6 +258,7 @@ impl WorldState {
                     next_field_id,
                     CornStock::default(),
                     Climate::default(),
+                    BTreeMap::new(),
                 )
             }
             _ => (
@@ -232,6 +267,7 @@ impl WorldState {
                 1,
                 CornStock::default(),
                 Climate::default(),
+                BTreeMap::new(),
             ),
         };
         Ok(Self {
@@ -247,7 +283,8 @@ impl WorldState {
             next_field_id,
             corn,
             climate,
-            agronomy: BTreeMap::new(),
+            agronomy,
+            soil: BTreeMap::new(),
         })
     }
 
@@ -284,6 +321,28 @@ impl WorldState {
 
     pub fn field_agronomy(&self, field: FieldId) -> Option<&FieldAgronomy> {
         self.agronomy.get(&field)
+    }
+
+    pub fn field_soil(&self, field: FieldId) -> Option<&SoilHealth> {
+        self.soil.get(&field)
+    }
+
+    pub fn field_alerts(&self, field: FieldId) -> Option<FieldAlerts> {
+        let record = self.field(field)?;
+        let soil = self.soil.get(&field).copied().unwrap_or_default();
+        let ditches = self.field_border_ditches(field).unwrap_or_default();
+        let cells = record.bounds.cells();
+        let total: u32 = cells
+            .iter()
+            .map(|&cell| u32::from(self.grid.moisture(cell)))
+            .sum();
+        let scaled_moisture = (total / cells.len().max(1) as u32) as u8 / 4;
+        Some(evaluate_field_alerts(
+            &AgronomyProfile::reference_corn(),
+            &soil,
+            scaled_moisture,
+            ditches,
+        ))
     }
 
     pub fn field_border_ditches(&self, field: FieldId) -> Option<BorderDitches> {
@@ -329,6 +388,9 @@ impl WorldState {
                     let moisture = i16::from(self.grid.moisture(cell)) + change;
                     self.grid.set_moisture(cell, moisture.clamp(0, 255) as u8);
                 }
+                if day.is_multiple_of(2) {
+                    daily_soil_recovery(self.soil.entry(field.id).or_default());
+                }
                 if self.corn.crops.contains_key(&field.id) {
                     let total: u32 = cells
                         .iter()
@@ -350,6 +412,8 @@ impl WorldState {
                             day,
                             avg_moisture,
                         );
+                        let soil = self.soil.entry(field.id).or_default();
+                        let fertility = weekly_soil_step(soil, &corn_profile);
                         advance_week(
                             agro,
                             &corn_profile,
@@ -357,7 +421,12 @@ impl WorldState {
                                 temperature_f: weather.temperature_f,
                                 moisture: scaled_moisture,
                                 ditches,
-                                ..Default::default()
+                                fertility,
+                                pests: soil.pests,
+                                weeds: soil.weeds,
+                                disease: soil.disease,
+                                toxicity: soil.toxicity,
+                                rng_sample_5bit: 0,
                             },
                         );
                     }
@@ -489,6 +558,14 @@ pub fn preview_command(world: &WorldState, command: &SimCommand) -> ToolPreview 
         | SimCommand::PlantCorn { .. }
         | SimCommand::HarvestCorn { .. }
         | SimCommand::SellCorn { .. } => ToolPreview::default(),
+        SimCommand::ApplyTreatment { field, treatment } => {
+            let cost = treatment.cost();
+            let Some(record) = world.field(*field) else {
+                return area_preview(Vec::new(), cost, Some(Rejection::UnknownField));
+            };
+            let rejection = (world.cash < cost).then_some(Rejection::InsufficientFunds);
+            area_preview(record.bounds.cells(), cost, rejection)
+        }
     }
 }
 
@@ -547,6 +624,7 @@ pub fn step(world: &mut WorldState, commands: &[SimCommand]) -> Vec<SimEvent> {
                             let field = world.fields.remove(index);
                             world.corn.crops.remove(&id);
                             world.agronomy.remove(&id);
+                            world.soil.remove(&id);
                             for member in field.bounds.cells() {
                                 world.grid.set_field_id(member, None);
                             }
@@ -587,6 +665,9 @@ pub fn step(world: &mut WorldState, commands: &[SimCommand]) -> Vec<SimEvent> {
                         world.grid.set_field_id(cell, Some(id));
                     }
                     world.format_version = world.format_version.max(3);
+                    if world.format_version >= 8 {
+                        world.soil.entry(id).or_default();
+                    }
                     events.push(SimEvent::FieldCreated {
                         id,
                         bounds: *bounds,
@@ -633,6 +714,24 @@ pub fn step(world: &mut WorldState, commands: &[SimCommand]) -> Vec<SimEvent> {
                         match event {
                             SimEvent::CornPlanted { field } => {
                                 world.agronomy.insert(field, FieldAgronomy::default());
+                                let soil = world.soil.entry(field).or_default();
+                                apply_crop_rotation(soil, true);
+                                let day = world.tick / crate::TICKS_PER_DAY;
+                                let mut roll_rng = Rng::new(
+                                    world.seed
+                                        ^ u64::from(field).wrapping_mul(0x9e37_79b9)
+                                        ^ day.wrapping_mul(0xbf58_476d),
+                                );
+                                let bytes = [
+                                    (roll_rng.next_u64() & 0xFF) as u8,
+                                    (roll_rng.next_u64() & 0xFF) as u8,
+                                    (roll_rng.next_u64() & 0xFF) as u8,
+                                ];
+                                roll_infestation_pressures(
+                                    soil,
+                                    &AgronomyProfile::reference_corn(),
+                                    bytes,
+                                );
                             }
                             SimEvent::CornStored { field, .. } => {
                                 world.agronomy.remove(&field);
@@ -644,6 +743,24 @@ pub fn step(world: &mut WorldState, commands: &[SimCommand]) -> Vec<SimEvent> {
                     }
                     Err(reason) => events.push(SimEvent::CommandRejected { reason }),
                 }
+            }
+            SimCommand::ApplyTreatment { field, treatment } => {
+                let preview = preview_command(world, command);
+                if let Some(reason) = preview.rejection {
+                    events.push(SimEvent::CommandRejected { reason });
+                    continue;
+                }
+                let cost = treatment.cost();
+                world.cash -= cost;
+                let soil = world.soil.entry(*field).or_default();
+                apply_treatment(soil, *treatment);
+                world.format_version = CURRENT_FORMAT_VERSION;
+                events.push(SimEvent::CashChanged { delta: -cost });
+                events.push(SimEvent::TreatmentApplied {
+                    field: *field,
+                    treatment: *treatment,
+                    cost,
+                });
             }
         }
     }

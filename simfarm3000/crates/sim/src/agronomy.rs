@@ -11,6 +11,10 @@ use crate::BorderDitches;
 pub const CHILL_THRESHOLD_F: i16 = 45;
 pub const FROST_THRESHOLD_F: i16 = 32;
 pub const FROST_STRESS_HIT: u16 = 255;
+pub const LOW_NUTRIENT_THRESHOLD: u8 = 128;
+pub const INFESTATION_ALERT_THRESHOLD: u8 = 52;
+pub const TOXIC_ALERT_THRESHOLD: u8 = 52;
+pub const CHEMICAL_TOXICITY_HIT: u8 = 32;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WaterAlert {
@@ -18,6 +22,67 @@ pub enum WaterAlert {
     None,
     Dry,
     Excess,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreatmentKind {
+    Fertilizer,
+    Pesticide,
+    Herbicide,
+    Fungicide,
+}
+
+impl TreatmentKind {
+    pub const fn cost(self) -> i64 {
+        match self {
+            Self::Fertilizer => 50,
+            Self::Pesticide | Self::Herbicide | Self::Fungicide => 60,
+        }
+    }
+}
+
+/// Active problem alerts on a field (`Simulation::FieldProblems`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldAlerts {
+    pub water: WaterAlert,
+    pub low_nutrients: bool,
+    pub toxic: bool,
+    pub pests: bool,
+    pub weeds: bool,
+    pub disease: bool,
+}
+
+/// Persistent soil fertility (`N`, `P`, `K`), infestation levels & pressure rates, and
+/// chemical toxicity for an agricultural field (`Simulation.cpp` bytes `0x12..0x1E`, `0x3A..0x3C`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoilHealth {
+    pub nitrogen: u8,
+    pub phosphorus: u8,
+    pub potassium: u8,
+    pub pests: u8,
+    pub weeds: u8,
+    pub disease: u8,
+    pub pest_pressure: u8,
+    pub weed_pressure: u8,
+    pub disease_pressure: u8,
+    pub toxicity: u8,
+}
+
+impl Default for SoilHealth {
+    fn default() -> Self {
+        Self {
+            nitrogen: 180,
+            phosphorus: 160,
+            potassium: 160,
+            pests: 0,
+            weeds: 0,
+            disease: 0,
+            pest_pressure: 0,
+            weed_pressure: 0,
+            disease_pressure: 0,
+            toxicity: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +94,12 @@ pub struct AgronomyProfile {
     pub water_max: u8,
     pub dry_penalty: u8,
     pub wet_penalty: u8,
+    pub drain_n: u8,
+    pub drain_p: u8,
+    pub drain_k: u8,
+    pub resist_pests: u8,
+    pub resist_weeds: u8,
+    pub resist_disease: u8,
     pub weeks: u8,
     pub stages: u8,
     pub harvest_window: bool,
@@ -50,6 +121,12 @@ impl AgronomyProfile {
             water_max: 18,
             dry_penalty: 8,
             wet_penalty: 8,
+            drain_n: 8,
+            drain_p: 6,
+            drain_k: 6,
+            resist_pests: 120,
+            resist_weeds: 110,
+            resist_disease: 130,
             weeks: 12,
             stages: 6,
             harvest_window: true,
@@ -71,6 +148,12 @@ impl AgronomyProfile {
             water_max: 17,
             dry_penalty: 8,
             wet_penalty: 8,
+            drain_n: 4,
+            drain_p: 4,
+            drain_k: 4,
+            resist_pests: 100,
+            resist_weeds: 140,
+            resist_disease: 110,
             weeks: 47,
             stages: 6,
             harvest_window: true,
@@ -155,6 +238,127 @@ pub fn evaluate_water_alert(
         WaterAlert::Excess
     } else {
         WaterAlert::None
+    }
+}
+
+/// Evaluate all field problem flags matching `Simulation::FieldProblems`.
+pub fn evaluate_field_alerts(
+    profile: &AgronomyProfile,
+    soil: &SoilHealth,
+    moisture: u8,
+    ditches: BorderDitches,
+) -> FieldAlerts {
+    FieldAlerts {
+        water: evaluate_water_alert(profile, moisture, ditches),
+        low_nutrients: soil.nitrogen < LOW_NUTRIENT_THRESHOLD,
+        toxic: soil.toxicity > TOXIC_ALERT_THRESHOLD,
+        pests: soil.pests > INFESTATION_ALERT_THRESHOLD,
+        weeds: soil.weeds > INFESTATION_ALERT_THRESHOLD,
+        disease: soil.disease > INFESTATION_ALERT_THRESHOLD,
+    }
+}
+
+/// Roll weekly infestation pressure rates when a crop cycle starts (`Simulation::RollPressures`):
+/// rolls weeds, pests, and disease in that exact order against crop resistance, capped at `0x40`.
+pub fn roll_infestation_pressures(
+    soil: &mut SoilHealth,
+    profile: &AgronomyProfile,
+    rng_bytes: [u8; 3],
+) {
+    let roll = |raw: u8, resist: u8| -> u8 {
+        let r = raw.max(1);
+        if r > resist {
+            (r - resist).min(0x40)
+        } else {
+            0
+        }
+    };
+    soil.weed_pressure = roll(rng_bytes[0], profile.resist_weeds);
+    soil.pest_pressure = roll(rng_bytes[1], profile.resist_pests);
+    soil.disease_pressure = roll(rng_bytes[2], profile.resist_disease);
+}
+
+/// Apply crop-rotation carryover when replanting a field (`Simulation.cpp:1376`):
+/// planting the same crop leaves 3/4 of existing infestations; rotating clears them to 0.
+pub fn apply_crop_rotation(soil: &mut SoilHealth, same_crop: bool) {
+    if same_crop {
+        soil.pests = (u16::from(soil.pests) * 3 / 4) as u8;
+        soil.weeds = (u16::from(soil.weeds) * 3 / 4) as u8;
+        soil.disease = (u16::from(soil.disease) * 3 / 4) as u8;
+    } else {
+        soil.pests = 0;
+        soil.weeds = 0;
+        soil.disease = 0;
+    }
+}
+
+/// Alternate-day natural soil recovery (`Simulation::DailyFields`):
+/// `N`, `P`, `K` recover by `+1` each; `toxicity` decays by `-2`.
+pub fn daily_soil_recovery(soil: &mut SoilHealth) {
+    soil.nitrogen = soil.nitrogen.saturating_add(1);
+    soil.phosphorus = soil.phosphorus.saturating_add(1);
+    soil.potassium = soil.potassium.saturating_add(1);
+    soil.toxicity = soil.toxicity.saturating_sub(2);
+}
+
+/// Weekly soil nutrient consumption and infestation progression (`Simulation::GrowthRoutine`).
+/// Returns the pre-drain `fertility` snapshot (`nitrogen` before drain) used by stress math.
+pub fn weekly_soil_step(soil: &mut SoilHealth, profile: &AgronomyProfile) -> u8 {
+    let fertility_snapshot = soil.nitrogen;
+    soil.nitrogen = soil.nitrogen.saturating_sub(profile.drain_n);
+    if soil.phosphorus >= profile.drain_p {
+        soil.phosphorus -= profile.drain_p;
+    }
+    if soil.potassium >= profile.drain_k {
+        soil.potassium -= profile.drain_k;
+    }
+    let pest_delta = if profile.resist_pests > 0 {
+        soil.pest_pressure >> 2
+    } else {
+        soil.pest_pressure
+    };
+    let disease_delta = if profile.resist_disease > 0 {
+        soil.disease_pressure >> 2
+    } else {
+        soil.disease_pressure
+    };
+    let weed_delta = if profile.resist_weeds > 0 {
+        soil.weed_pressure >> 2
+    } else {
+        soil.weed_pressure
+    };
+    soil.pests = soil.pests.saturating_add(pest_delta);
+    soil.disease = soil.disease.saturating_add(disease_delta);
+    soil.weeds = soil.weeds.saturating_add(weed_delta);
+    fertility_snapshot
+}
+
+/// Apply a chemical or fertilizer treatment directly to field soil (`Simulation::CompleteJob`):
+/// - `Fertilizer`: restores `N`, `P`, `K` to `255` with zero toxicity.
+/// - `Pesticide` / `Herbicide` / `Fungicide`: clears the targeted infestation, quarters its
+///   ongoing pressure rate, and adds `32` (`0x20`) soil toxicity.
+pub fn apply_treatment(soil: &mut SoilHealth, treatment: TreatmentKind) {
+    match treatment {
+        TreatmentKind::Fertilizer => {
+            soil.nitrogen = 255;
+            soil.phosphorus = 255;
+            soil.potassium = 255;
+        }
+        TreatmentKind::Pesticide => {
+            soil.pests = 0;
+            soil.pest_pressure >>= 2;
+            soil.toxicity = soil.toxicity.saturating_add(CHEMICAL_TOXICITY_HIT);
+        }
+        TreatmentKind::Herbicide => {
+            soil.weeds = 0;
+            soil.weed_pressure >>= 2;
+            soil.toxicity = soil.toxicity.saturating_add(CHEMICAL_TOXICITY_HIT);
+        }
+        TreatmentKind::Fungicide => {
+            soil.disease = 0;
+            soil.disease_pressure >>= 2;
+            soil.toxicity = soil.toxicity.saturating_add(CHEMICAL_TOXICITY_HIT);
+        }
     }
 }
 
@@ -454,5 +658,94 @@ mod tests {
         assert!(!apply_frost(&mut apple, &apple_profile, 24));
         assert_eq!(apple.stress, 0);
         assert_eq!(apple.frost_hits, 0);
+    }
+
+    #[test]
+    fn npk_consumption_recovery_and_fertilizer_match_oracle() {
+        let corn = AgronomyProfile::reference_corn();
+        let mut soil = SoilHealth {
+            nitrogen: 132,
+            phosphorus: 5, // strictly below drain_p=6 so P is spared (oracle Adjust case 17)
+            potassium: 10,
+            ..Default::default()
+        };
+
+        let fertility = weekly_soil_step(&mut soil, &corn);
+        assert_eq!(fertility, 132);
+        assert_eq!(soil.nitrogen, 124);
+        assert_eq!(soil.phosphorus, 5);
+        assert_eq!(soil.potassium, 4);
+
+        let alerts = evaluate_field_alerts(&corn, &soil, 15, BorderDitches::default());
+        assert!(alerts.low_nutrients);
+        assert!(!alerts.toxic);
+
+        // Alternate-day natural recovery restores +1 to N/P/K and decays toxicity -2
+        soil.toxicity = 40;
+        daily_soil_recovery(&mut soil);
+        assert_eq!((soil.nitrogen, soil.phosphorus, soil.potassium), (125, 6, 5));
+        assert_eq!(soil.toxicity, 38);
+
+        // Fertilizer refills all three nutrients to 255 without adding toxicity
+        apply_treatment(&mut soil, TreatmentKind::Fertilizer);
+        assert_eq!((soil.nitrogen, soil.phosphorus, soil.potassium), (255, 255, 255));
+        assert_eq!(soil.toxicity, 38);
+        assert!(!evaluate_field_alerts(&corn, &soil, 15, BorderDitches::default()).low_nutrients);
+    }
+
+    #[test]
+    fn infestations_resistances_rotation_and_chemical_treatments_match_oracle() {
+        let mut resistant = AgronomyProfile::reference_corn();
+        resistant.resist_weeds = 100;
+        resistant.resist_pests = 100;
+        resistant.resist_disease = 0; // vulnerable to disease!
+
+        let mut soil = SoilHealth::default();
+        // rng_bytes = [weeds, pests, disease]
+        roll_infestation_pressures(&mut soil, &resistant, [140, 220, 48]);
+        assert_eq!(soil.weed_pressure, 40);
+        assert_eq!(soil.pest_pressure, 64); // capped at 0x40
+        assert_eq!(soil.disease_pressure, 48);
+
+        // Weekly step: resistant crops take pressure >> 2; vulnerable disease takes full pressure
+        weekly_soil_step(&mut soil, &resistant);
+        assert_eq!(soil.weeds, 10);
+        assert_eq!(soil.pests, 16);
+        assert_eq!(soil.disease, 48);
+
+        weekly_soil_step(&mut soil, &resistant);
+        assert_eq!(soil.disease, 96);
+        let alerts = evaluate_field_alerts(&resistant, &soil, 15, BorderDitches::default());
+        assert!(alerts.disease);
+        assert!(!alerts.pests);
+        assert!(!alerts.weeds);
+
+        // Fungicide clears disease, quarters its pressure (48 -> 12), and adds 32 toxicity
+        apply_treatment(&mut soil, TreatmentKind::Fungicide);
+        assert_eq!(soil.disease, 0);
+        assert_eq!(soil.disease_pressure, 12);
+        assert_eq!(soil.toxicity, 32);
+
+        // Second chemical spray pushes toxicity to 64 (> 52 threshold -> toxic alert!)
+        apply_treatment(&mut soil, TreatmentKind::Pesticide);
+        assert_eq!(soil.pests, 0);
+        assert_eq!(soil.pest_pressure, 16);
+        assert_eq!(soil.toxicity, 64);
+        assert!(evaluate_field_alerts(&resistant, &soil, 15, BorderDitches::default()).toxic);
+
+        // Herbicide clears weeds and quarters weed pressure
+        apply_treatment(&mut soil, TreatmentKind::Herbicide);
+        assert_eq!(soil.weeds, 0);
+        assert_eq!(soil.weed_pressure, 10);
+        assert_eq!(soil.toxicity, 96);
+
+        // Crop rotation: same crop retains 3/4, different crop clears infestations
+        soil.pests = 40;
+        soil.weeds = 20;
+        soil.disease = 12;
+        apply_crop_rotation(&mut soil, true);
+        assert_eq!((soil.pests, soil.weeds, soil.disease), (30, 15, 9));
+        apply_crop_rotation(&mut soil, false);
+        assert_eq!((soil.pests, soil.weeds, soil.disease), (0, 0, 0));
     }
 }

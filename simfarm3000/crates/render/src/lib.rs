@@ -1,4 +1,5 @@
 pub mod camera;
+mod crops3d;
 mod details;
 mod farmyard;
 mod fauna;
@@ -29,13 +30,13 @@ pub struct FarmPaused(pub bool);
 
 impl Default for SimWorld {
     fn default() -> Self {
-        Self(
-            WorldGen {
-                seed: 1,
-                style: TerrainStyle::Rolling,
-            }
-            .generate(),
-        )
+        let mut world = WorldGen {
+            seed: 1,
+            style: TerrainStyle::Rolling,
+        }
+        .generate();
+        world.cash = 20_000;
+        Self(world)
     }
 }
 
@@ -65,7 +66,7 @@ impl Plugin for RenderPlugin {
             .init_resource::<Time<fauna::FaunaClock>>()
             .add_message::<SimCommandIssued>()
             .add_message::<SimWorldChanged>()
-            .add_systems(Startup, (setup_camera, setup_tiles))
+            .add_systems(Startup, (setup_camera, setup_tiles, crops3d::setup))
             .add_systems(
                 Update,
                 (
@@ -81,6 +82,12 @@ impl Plugin for RenderPlugin {
                     season_fx::update_props,
                     season_fx::update_particles,
                     season_fx::update_sleigh,
+                    (
+                        crops3d::crop_pilot_input,
+                        crops3d::sync_crops,
+                        crops3d::sway_crops,
+                    )
+                        .chain(),
                     details::face_camera,
                     details::sway_grass,
                     details::drift_smoke,

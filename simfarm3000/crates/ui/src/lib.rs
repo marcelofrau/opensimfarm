@@ -15,6 +15,7 @@ pub struct DebugHud {
     pub speed_multiplier: u32,
     pub auto_orbit: bool,
     pub sun_yaw_deg: f32,
+    pub crop_status: String,
 }
 
 pub struct UiPlugin;
@@ -72,14 +73,19 @@ fn update_debug_hud(metrics: Res<DebugHud>, mut label: Single<&mut Text, With<De
     } else {
         metrics.season_label.as_str()
     };
+    let crop_line = if metrics.crop_status.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", metrics.crop_status)
+    };
     let debug_block = if metrics.debug_enabled {
         let orbit = if metrics.auto_orbit { "ON" } else { "OFF" };
         format!(
-            "\nDEBUG [F12]  Speed {}x (-/=)  Sun {:.0}° (R)  Orbit {orbit} (T)\nSeason: {season} (]/[  \\=Auto)  +1d (N)  +1mo (M)",
+            "\nDEBUG [F12]  Speed {}x (-/=)  Sun {:.0}° (R)  Orbit {orbit} (T)\nSeason: {season} (]/[  \\=Auto)  +1d (N)  +1mo (M)\nCorn Pilot: Plant (P)  Grow+7d (G)  Fert (F)  Harvest (H){crop_line}",
             speed, metrics.sun_yaw_deg
         )
     } else {
-        format!("\nSeason: {season}  |  F12: Debug  |  ] Next Season")
+        format!("\nSeason: {season}  |  F12: Debug  |  ] Next Season{crop_line}")
     };
     label.0 = format!(
         "PERFORMANCE\n{text}\n{tps:.1} / {} TPS{status}\nMap {} x {}  |  Zoom {:.2}x  |  Setup {:.2} s{debug_block}",
