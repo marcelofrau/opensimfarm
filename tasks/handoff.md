@@ -1,4 +1,6 @@
-# SimFarm 3000 — Handoff de Sessão (2026-12-16)
+# SimFarm 3000 — Arquivo histórico de 2026-12-16
+
+> **Substituído em 18/12/2026.** Para retomar, leia a [fila atual](todo.md#retomada-2026-12-18) e o [guia de execução](plan.md#onde-retomar). O commit `dae0d2c` já publicou o save v8 e o milho 3D. As instruções de publicação e o prompt abaixo pertencem à sessão anterior.
 
 Documento autocontido para retomar o desenvolvimento em uma sessão nova sem perda de contexto, preferências visuais ou contratos técnicos.
 

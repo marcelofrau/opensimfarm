@@ -1,7 +1,10 @@
 # SimFarm 3000 — Master Technical Plan (v2)
 
-Status: **M1 visual direction accepted on Windows (Linux validation deferred). M2 cards 2A–2E plus 2F climate/water (v7) and fertility/treatments (v8) complete; 4-season stylized 3D renderer and 3D Corn Pilot (`crops3d.rs`) implemented (104 tests, 0 Clippy warnings); next up: live visual review of 3D corn, 24 playable crops, and M2 economy/town/`--report`.**
-Date: 2026-12-16.
+Status: **M2 in progress.** M1 visuals accepted on Windows; Linux deferred. Cards 2A–2E and 2F climate/water (v7) and fertility/treatments (v8) are complete. Corn is playable. The catalog has 24 entries. The remaining crops, economy, town and `--report` still block M2.
+
+**Checkpoint (2026-12-18):** `dae0d2c` includes v8 and the 3D corn pilot. `572341d` adds the farm HUD, art and road changes. All 108 release tests passed. Resume with the [Windows visual checks](../tasks/todo.md#retomada-2026-12-18) before opening another milestone.
+
+Date: 2026-12-18.
 Decision owner: Marcelo Frauches.
 Purpose: Complete architectural contract, milestone execution blueprint, and agent-execution guide so small/specialized agents can implement SimFarm 3000 incrementally without guesswork, architectural drift, or silent regressions.
 
@@ -265,8 +268,8 @@ Every milestone ends with an explicit **Exit Gate** and owner review (`"sim"` / 
 **Owners**: `sf3k-sim`, `sf3k-oracle`, `sf3k-qa`
 
 - [x] Implement `Calendar` baseline (`TICKS_PER_SECOND = 50` in `FixedUpdate`, `Space` pause, `TICKS_PER_DAY = 257`, 7 days/week, 4 weeks/month, 12 months/year = 336 days/year); configurable Slow/Normal/Fast/Ultra speed presets remain for M2/M3.
-- [x] Implement `Weather` & `Climate` baseline (4 climate profiles in `data/catalog/climates.yaml`, seed+day deterministic forecast without mutating gameplay RNG, climate stored in save v6); `wetness` and frost/disaster rules remain for 2F/M4.
-- [x] Implement `Irrigation` baseline (`CellObject::Pump`, `Ditch`, `Valve`, `ClosedValve`, BFS `irrigated_channels()`, daily moisture gain/evaporation); NPK nutrients, toxicity, and windbreak tree exposure remain for 2F.
+- [x] Implement `Weather` & `Climate` baseline (4 profiles, deterministic forecast, save v6), agricultural frost and water stress (v7). Full disasters remain in M4.
+- [x] Implement irrigation (pump, ditch, open/closed valves, BFS and daily moisture), NPK, treatments, toxicity and alerts (v8). Track windbreak exposure separately.
 - [x] Implement `BuyLand` (one 8×8 plot @ `$9,000`), `CreateField` (8×8 field registration with stable `FieldId`s), playable `corn` 5-stage weekly growth/harvest/storage/sale cycle (`sf3k-cli corn-demo`), and the **24-crop** catalog in `data/catalog/crops.yaml` (`sf3k-cli crops`).
 - [x] Implement deterministic replay harness (`sf3k-cli simulate --days <N> [--seed <N>]`, `sf3k-cli replay <initial.sfarm> <orders.yaml>`, `crates/io::verify_replay` with checkpoint save/load and tick/order divergence reporting).
 - [ ] Complete 2F agricultural parity across all 24 crops (heat deficit, cold accumulation, water stress/excess, NPK nutrients & treatments, quality/spoilage, perennial regrowth, resolving open `strawberries` / `sweet_corn` vs `sweet_potato` decisions in `docs/simfarm-3000-crop-parity.md`).
@@ -286,9 +289,9 @@ Every milestone ends with an explicit **Exit Gate** and owner review (`"sim"` / 
   - Core farm buildings (homestead tiers, small/large silo, small/large shed, small/large barn, windmill, water tower, basic town blocks).
   - HUD icon set (32×32 / 48×48 crisp vector/pixel icons), cursors, gauges, and 4 original farmer/advisor event portraits.
 - [ ] Build SC4/Cities-style Bevy UI HUD (`crates/ui`):
-  - Top/bottom docked status bar (date, weather forecast chip, cash, sim speed controls, pause indicator).
-  - Left/bottom contextual tool palette with hover tooltips, hotkeys, and live cost display.
-  - Interactive minimap with camera viewport rectangle and click-to-jump.
+  - [x] Bottom-left console with date, current weather, funds, fields, speed, pause and F12 diagnostics. Keep the top clear during normal play.
+  - [x] Interactive minimap with camera viewport and click-to-jump.
+  - [ ] Finish the paired tool palette and office shortcuts. Seven tools are wired; disabled entries and remaining dialogs are tracked in [the execution queue](../tasks/todo.md#retomada-2026-12-18). Path costs still require simulation pricing.
   - Core dialogs: Crop Picker & Almanac, Field Inspector (moisture/soil/health gauges), Buy/Sell Shop, Bank/Loans, Market & Futures, Weather Forecast, Farm Bureau Evaluation, Town Vote, New Game / Climate Picker, Save/Load, Settings.
 - [ ] Implement overlay modes (SC3000 data views): Moisture/Irrigation overlay, Soil Fertility overlay, Ownership/Lot boundaries overlay.
 - [ ] Implement audio baseline (`crates/audio`): original ambient music mood switching + core UI/tool SFX.

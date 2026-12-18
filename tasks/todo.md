@@ -2,6 +2,25 @@
 
 Cartões de execução; `[x]` indica item implementado/aceito com evidência registrada, e `[ ]` indica item pendente (ou histórico substituído quando sinalizado). Caminhos relativos a `simfarm3000/`. O [plano mestre](../docs/simfarm-3000-plan.md) mantém o escopo integral e os gates; este arquivo define a ordem de ataque.
 
+## Retomada 2026-12-18
+
+**Checkpoint:** `dae0d2c` inclui fertilidade, tratamentos, save v8 e milho 3D. `572341d` inclui arte, HUD, estradas e `simfarm3000/assets/ui/` (16 PNGs originais e `frost.wesl`). Os experimentos `analyze_midi.py`, `music/{proposals,claude_proposals,simcity_snes}/` e os oito sprites `farmhouse_view_*`/`oak_view_*` ficaram fora do lote.
+
+### Primeiro, fechar a validação das estradas
+
+1. [x] Em `simfarm3000/`, `cargo test --workspace --release --locked -j 1` passou **108 testes em 14 suítes**, incluindo `parallel_mixed_roads_stay_separate_but_a_single_approach_connects`. Build release, Clippy com `-D warnings` e `git diff --check` passaram. O link simultâneo em debug pressionou a memória no Windows.
+2. [ ] Abrir `cargo run -p sf3k-game --release --locked`. Conferir a área cliente antes de enviar eventos: o teste com coordenadas de 1280×720 numa janela maximizada selecionou asfalto por engano. Usar uma sessão descartável. Testar a estrada de terra pelo ícone e por `5`, nos dois sentidos do L, inclusive cancelamento. Comparar o traçado antes, durante e depois de soltar o mouse.
+3. [ ] Reproduzir duas vias paralelas adjacentes, terra e asfalto, em X e Z. Antes, surgia uma sequência de junções em T. A última alteração em `scenery.rs::links` e `tiles.rs::sync_tiles` considera as diagonais. Conferir ausência de recortes, ligação de um acesso perpendicular, curva mista, cruzamento e atualização após demolir/reconstruir uma ponta. Verificar também se duas curvas misturadas próximas não perderam uma conexão legítima. O último executável foi iniciado, sem inspeção final.
+4. [ ] Verificar portão e válvula na janela (testados automaticamente), leitura do HUD em janela pequena e maximizada, contraste sobre neve e vegetação, e desempenho após o shader. Deixar o release aberto para avaliação. Aguardar aceite antes de avançar de marco.
+
+### Evidências e limites do lote local
+
+- [x] Prévia: o solo transparente escondia parte do L. Após ajustar `depth_bias` em `tiles.rs`, a janela mostrou 12 células verdes e o mesmo traçado após soltar. Outro arraste mostrou 5 válidas e 7 bloqueadas sobre a sede; só as válidas receberam estrada.
+- [x] Arte em cena: gramado, varanda, telhado, sombras, sulcos, mureta arredondada com musgo e lanternas, mourões e travessas, curvas e pintura do asfalto. A fauna tem passadas e pausas individuais, voo planado e mais grupos no interior. Aceite visual final pendente.
+- [x] HUD: preservar o layout aprovado no canto inferior esquerdo. Verde-sálvia, palha, terracota e vidro fosco foram aplicados depois do aceite do layout. Minimap, pausa, zoom, velocidade, seleção de ferramenta e prévia de estação foram exercitados. A prévia visual de estação não altera o clima simulado.
+- [ ] `Move`, `Examine`, `Feed`, `Trough`, `Trees`, `Plant`, `Spray`, janelas do escritório e histórico de fundos estão desativados, com indicação ao passar o mouse. O piloto de milho continua acessível por F12. O custo `$0` dos caminhos vem da simulação e ainda é provisório.
+- [ ] Após revisar o lote, retomar **2F**: decidir batata-doce versus milho-doce e ciclo do morango; validar anuais/perenes, colheita e saves antes de liberar as 24 culturas. Depois, economia, cidade, avaliação, `--report` e gate determinístico de 400 dias com save intermediário. M3 permanece aberto.
+
 ## M1: fatia isométrica, câmera, picking e visual 3D estilizado (Windows aceito; Linux pendente)
 
 **Evidência inicial (Windows):** build do `sf3k-game` concluído; `cargo test --workspace --locked` passou 35 testes e Clippy não encontrou problemas. A primeira tentativa parou na checagem de foco, antes da captura.
@@ -90,10 +109,16 @@ O primeiro incremento usa o `tick` já gravado nos saves v1/v2. A janela avança
 
 **Sede · Reserva:** proteger o lote 8×8 onde está a casa sem bloquear os outros três lotes da fazenda. `DrawHomestead` (`engine/src/game/Editing.cpp`) usa seis estágios dentro do mesmo lote; o estágio muda a casa e o pátio. Economia, gatilhos e arte dos estágios continuam no cartão próprio.
 
+**HUD agrícola — segunda revisão, 18/12.** Paleta sálvia, palha e terracota, com desfoque da cena sob os painéis (`assets/ui/frost.wesl`). A paleta segue os sete pares de `engine/src/ui/GameUi.cpp:921–928`. Estrada pavimentada (1), cerca (2), vala (3), demolição (4), estrada de terra (5), portão (6) e válvula (7) usam prévia antes da confirmação. O portão ocupa uma célula; clicar numa vala instala uma válvula e clicar de novo alterna seu estado. A construção de caminhos ainda não tem tabela de preços. Move, Examine, Feed, Trough, Trees, Plant e Spray ficam reservados. O piloto de milho continua em F12. Os oito atalhos de `engine/src/ui/GameUi.h:254–256`, o histórico de fundos e o Farm Expert da versão móvel estão reservados para janelas futuras. O minimapa interativo e o clima atual continuam disponíveis no painel.
+
 **Sede · Fumaça:** aumentar a opacidade da textura e o tamanho dos primeiros tufos, com dissipação gradual. Conferir se o efeito continua legível sobre o telhado e o solo no zoom inicial.
   - Após teste ao vivo, clarear a fumaça e ampliar a região densa de cada tufo. A animação e a dissipação gradual permanecem.
 
 **HUD temporário de desempenho:** mostrar no canto superior esquerdo FPS, tempo médio de quadro, TPS medido versus alvo, zoom, tamanho do mapa e duração do setup da cena. Medir TPS pela diferença no tick do simulador por tempo real; `Paused` deve zerar o indicador. `Scene setup` mede inicialização e montagem da cena no processo, sem alegar tempo de primeiro frame ou carga de GPU.
+
+**18/12/2026 — revisão visual após `dae0d2c`.** O HUD de diagnóstico e os atalhos do piloto de milho ficam em F12. O painel inferior esquerdo reúne minimapa clicável, zoom, velocidade, pausa, saldo, data, clima, campo e prévia de construção. A barra vertical seleciona estrada, cerca, vala, demolição e prévia da estação. A primeira disposição em barras separadas foi descartada após a referência visual. Os ícones e a moldura em `simfarm3000/assets/ui/` são desenhos originais. Na sede, a revisão inclui o gramado, o alpendre, a orientação das telhas, o fechamento das empenas e a mureta com pedras e musgo irregulares. A fauna ambiente usa três bandos de aves e até oito pares de cervos. O estado de movimento é individual. O teste de geometria detectou pedras inclinadas abaixo da base; a correção assenta os vértices inferiores no chão.
+
+**Verificação:** 106 testes em release e Clippy sem avisos. Windows 11, Ryzen 9 5900X, RTX 4070 SUPER, Vulkan, cliente 1280×720, seed 1, inverno, câmera central. Amostra curta com `SF3K_FRAME_TIMES=1`, segundo bloco de 120 quadros em cada zoom. p50/p95 em ms: 0,10× 5,55/5,87; 0,25× 5,57/5,87; 0,50× 5,55/5,76; 0,75× 5,59/5,84; 1× 5,56/5,79; 1,50× 5,56/5,81; 2,25× 5,54/5,86; 3,375× 5,56/5,91; 6× 5,57/5,95. Falta medir a distribuição nos bosques densos.
 
 **Aceite visual:** Marcelo aprovou o lote visual atual, incluindo a fumaça e o HUD. Meta de desempenho: pelo menos 60 FPS sustentados em qualquer zoom e região do mapa, inclusive no panorama e em bosques densos. Medir por cenário no Windows, com orçamento de 16,67 ms por quadro; registrar também p95, resolução e hardware. A visão geral medida até aqui ainda está acima do orçamento.
   - Aceite manual do release: Marcelo percorreu a borda e confirmou que o jogo ficou liso. Encerrar este passe de performance e reabrir se houver regressão.
@@ -121,13 +146,13 @@ O primeiro incremento usa o `tick` já gravado nos saves v1/v2. A janela avança
 - [ ] **2F · Colheita e catálogo jogável (24 culturas).** Depois de manejo, verificar maturação, janela, valor, estoque e rebrota (decidindo `strawberries` / `sweet_corn` vs `sweet_potato`). Habilitar as 24 culturas após a verificação de parâmetros. Repetir as provas com save intermediário e testar saves antigos.
 - [ ] **2F · Economia, cidade e `--report`.** Implementar empréstimos/limite/juros, impostos anuais, mercado/histórico/futuros, crescimento/voto da cidade, avaliação anual, evolução da sede e `--report` em `sf3k-cli simulate`.
 
-**Estado atual da suíte (Windows):** **104 testes** do workspace (`32` `sf3k-sim`, `14` `sf3k-io`, `6` `sf3k-assets-meta`, `50` `sf3k-render`, `2` `sf3k-game`), Clippy limpo (`-D warnings`) e save `v8` ativo; piloto de música tracker disponível fora de `assets/` em `simfarm3000/music/farm_day.xm` ([especificação](../docs/simfarm-3000-music-spec.md)).
+**Referência do commit `dae0d2c`:** 104 testes e save v8. Para a suíte local, ver [retomada](#retomada-2026-12-18). Piloto de música tracker em `simfarm3000/music/farm_day.xm` ([especificação](../docs/simfarm-3000-music-spec.md)).
 
 ## M3: o mesmo ciclo, agora jogável
 
 - [ ] **Sede demarcada.** Renderizar pátio, borda e acesso no lote reservado de 8×8. Na janela, distinguir o pátio da lavoura nas quatro orientações. Testar que os três outros lotes continuam disponíveis para campos.
   - Release Windows aberto: pátio, mureta e acesso visíveis nas vistas conferidas de inverno e verão. Os testes confirmam a reserva do lote e a disponibilidade dos três campos. Falta completar o aceite visual nas quatro orientações.
-  - Primeiro passe visual adiantado para o 2F: gramado, mureta baixa com abertura e caminho para a porta no lote que já contém a sede. A cena respeita lotes antigos com outros objetos ou campos. Depois do pátio, o milho em cena é o próximo piloto de arte; os kits rural e urbano vêm na sequência.
+  - O primeiro passe do pátio e o milho já estão em cena. A cena respeita lotes antigos com outros objetos ou campos. Os kits rural e urbano continuam pendentes.
 - [ ] **Milho piloto.** Exibir os cinco estágios e o campo pós-colheita em cena de amostra. Conferir seleção, silhueta e leitura das linhas em close e no panorama; ligar a arte ao estágio do simulador.
   - Implementado em `crates/render/src/crops3d.rs` e ligado ao `SimWorld` + HUD (`crates/ui/src/lib.rs`, `apps/sf3k-game/src/main.rs`): sulcos arados 3D, 5 estágios esculpidos (`Seedling` → `Sprout` → `Growing` → `Mature` → `Ripe` com espigas douradas), restolho pós-colheita, balanço ao vento e controles interativos de debug (`P` plantar, `G` +7 dias, `F` fertilizar, `H` colher e vender). 4 testes dedicados em `crops3d.rs` passando; pendente revisão visual ao vivo por Marcelo.
 - [ ] **Edifícios rurais.** Verificar os nove footprints da loja, modelar primeiro silo e celeiro e completar o kit depois do aceite. Conferir ocupação e seleção em cada célula de um edifício multicélula.
