@@ -2,7 +2,19 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::PrimitiveTopology;
 
-pub(crate) fn paved_surface(mask: usize, half: f32, height: f32, painted: bool) -> Mesh {
+#[derive(Clone, Copy)]
+pub(crate) enum Surface {
+    Shoulder,
+    Dirt,
+    Asphalt,
+}
+
+pub(crate) fn road_surface(mask: usize, surface: Surface) -> Mesh {
+    let (half, height, inside) = match surface {
+        Surface::Shoulder => (0.38, 0.006, 1.),
+        Surface::Dirt => (0.34, 0.010, 0.65),
+        Surface::Asphalt => (0.34, 0.012, 0.78),
+    };
     let mut positions = Vec::new();
     let mut colors = Vec::new();
     for (x, x_link) in [(1.0, 1), (-1.0, 4)] {
@@ -33,6 +45,26 @@ pub(crate) fn paved_surface(mask: usize, half: f32, height: f32, painted: bool) 
             } else {
                 outline.push(Vec2::new(0.0, half));
             }
+            if matches!(surface, Surface::Dirt | Surface::Shoulder) {
+                // Break up straight verges, keeping shared endpoints fixed.
+                if x_open && !z_open {
+                    outline.splice(
+                        2..2,
+                        [
+                            Vec2::new(0.36, half + 0.012 * z),
+                            Vec2::new(0.14, half - 0.018 * x),
+                        ],
+                    );
+                } else if z_open && !x_open {
+                    outline.splice(
+                        1..1,
+                        [
+                            Vec2::new(half + 0.012 * x, 0.17),
+                            Vec2::new(half - 0.017 * z, 0.35),
+                        ],
+                    );
+                }
+            }
             for edge in outline.windows(2) {
                 let (a, b) = if x == z {
                     (edge[1], edge[0])
@@ -45,26 +77,45 @@ pub(crate) fn paved_surface(mask: usize, half: f32, height: f32, painted: bool) 
                     let shift = |v| if v == 0.5 { v } else { v * factor };
                     point(Vec2::new(shift(p.x), shift(p.y)))
                 };
-                let inside = if painted { 0.83 } else { 1.0 };
                 positions.extend([[0.0, height, 0.0], inset(a, inside), inset(b, inside)]);
-                colors.extend([[1.0_f32; 4]; 3]);
-                if painted && !(a.x == 0.5 && b.x == 0.5 || a.y == 0.5 && b.y == 0.5) {
-                    for (inner, outer, tone) in [
-                        (inside, 0.89, [3.8, 3.6, 3.2, 1.]),
-                        (0.89, 1., [0.63, 0.66, 0.70, 1.]),
-                    ] {
-                        let (ai, bi) = (inset(a, inner), inset(b, inner));
-                        let (ao, bo) = (inset(a, outer), inset(b, outer));
-                        positions.extend([ai, ao, bo, ai, bo, bi]);
-                        colors.extend([tone; 6]);
+                let crown = if matches!(surface, Surface::Shoulder) {
+                    [0.32, 0.26, 0.24, 1.]
+                } else {
+                    [1.; 4]
+                };
+                colors.extend([crown; 3]);
+                if inside < 1. && !(a.x == 0.5 && b.x == 0.5 || a.y == 0.5 && b.y == 0.5) {
+                    let (mut ai, mut bi) = (inset(a, inside), inset(b, inside));
+                    if matches!(surface, Surface::Asphalt) {
+                        let (ap, bp) = (inset(a, 0.87), inset(b, 0.87));
+                        positions.extend([ai, ap, bp, ai, bp, bi]);
+                        colors.extend([[9.5, 8.6, 6.3, 1.]; 6]);
+                        (ai, bi) = (ap, bp);
                     }
+                    let (mut ao, mut bo) = (point(a), point(b));
+                    ao[1] = 0.007;
+                    bo[1] = 0.007;
+                    positions.extend([ai, ao, bo, ai, bo, bi]);
+                    let edge = if matches!(surface, Surface::Dirt) {
+                        [0.52, 0.38, 0.28, 1.]
+                    } else {
+                        [0.44, 0.45, 0.50, 1.]
+                    };
+                    colors.extend([crown, edge, edge, crown, edge, crown]);
                 }
             }
         }
     }
     let uv: Vec<_> = positions
         .iter()
-        .map(|&[x, _, z]| [x + 0.5, z + 0.5])
+        .map(|&[x, _, z]| {
+            if matches!(surface, Surface::Shoulder) {
+                return [x + 0.5, z + 0.5];
+            }
+            // Keep bilinear samples within the selected connection tile's gutter.
+            let axis = |v: f32, tile: usize| (tile as f32 + 0.5 + v * 124. / 128.) / 4.;
+            [axis(x, mask % 4), axis(z, mask / 4)]
+        })
         .collect();
     Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -85,10 +136,24 @@ mod tests {
     use bevy::mesh::VertexAttributeValues;
 
     #[test]
-    fn paved_surfaces_fill_only_connected_edges_with_upward_triangles() {
-        for (half, painted) in [(0.278, true), (0.353, false)] {
+    fn road_surfaces_fill_only_connected_edges_with_upward_triangles() {
+        for (half, surface) in [
+            (0.34, Surface::Asphalt),
+            (0.34, Surface::Dirt),
+            (0.38, Surface::Shoulder),
+        ] {
             for mask in 0..16 {
-                let mesh = paved_surface(mask, half, 0.01, painted);
+                let mesh = road_surface(mask, surface);
+                if !matches!(surface, Surface::Shoulder) {
+                    let Some(VertexAttributeValues::Float32x2(uv)) =
+                        mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+                    else {
+                        panic!("missing road UVs");
+                    };
+                    assert!(uv.iter().all(|[u, v]| {
+                        (*u * 4.) as usize == mask % 4 && (*v * 4.) as usize == mask / 4
+                    }));
+                }
                 let Some(VertexAttributeValues::Float32x3(positions)) =
                     mesh.attribute(Mesh::ATTRIBUTE_POSITION)
                 else {

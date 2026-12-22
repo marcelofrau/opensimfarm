@@ -28,7 +28,7 @@ pub(crate) fn spawn(
             ..default()
         })),
         // Above ground tiles, below road surfaces and construction previews.
-        Transform::from_xyz(0.0, 0.001, 0.0),
+        Transform::from_xyz(0.0, crate::ground::RIVER_Y - 0.002, 0.0),
         Visibility::Hidden,
     ));
 }

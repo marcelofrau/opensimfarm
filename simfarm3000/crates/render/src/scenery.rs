@@ -313,35 +313,6 @@ fn links(grid: &WorldGrid, cell: CellCoord, object: &CellObject) -> [bool; 4] {
     })
 }
 
-fn road_paint(grid: &WorldGrid, cell: CellCoord, connected: [bool; 4]) -> Vec<[Vec2; 2]> {
-    if connected.into_iter().filter(|&link| link).count() > 2 {
-        return Vec::new();
-    }
-    let paved: Vec<_> = SIDES
-        .into_iter()
-        .filter(|&side| {
-            neighbor(grid, cell, side)
-                .is_some_and(|next| grid.feature(next) == Some(CellObject::PavedRoad))
-        })
-        .map(|side| side.as_vec2())
-        .collect();
-    // One centered dash per straight cell keeps the gaps even across tile seams.
-    match paved.as_slice() {
-        [end] => vec![[*end * 0.06, *end * 0.31]],
-        [a, b] if *a == -*b => vec![[*a * 0.31, *b * 0.31]],
-        [a, b] => {
-            let point = |t: f32| 0.36 * (*a * (1.0 - t).powi(2) + *b * t.powi(2));
-            let points = (0..=6).map(|i| point(i as f32 / 6.0));
-            points
-                .clone()
-                .zip(points.skip(1))
-                .map(|(a, b)| [a, b])
-                .collect()
-        }
-        _ => Vec::new(),
-    }
-}
-
 #[derive(Resource)]
 pub struct Scenery {
     cube: Handle<Mesh>,
@@ -588,11 +559,11 @@ impl Scenery {
             conifer_materials,
             face: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)),
             roads: std::array::from_fn(|mask| {
-                [(0.353, 0.006), (0.278, 0.010)].map(|(half, height)| {
-                    meshes.add(crate::road::paved_surface(mask, half, height, false))
+                [crate::road::Surface::Shoulder, crate::road::Surface::Dirt].map(|surface| {
+                    meshes.add(crate::road::road_surface(mask, surface))
                 })
             }),
-            paved: std::array::from_fn(|mask| meshes.add(crate::road::paved_surface(mask, 0.278, 0.010, true))),
+            paved: std::array::from_fn(|mask| meshes.add(crate::road::road_surface(mask, crate::road::Surface::Asphalt))),
             road_art: ["surface.shoulder", "surface.asphalt"].map(|id| art[id].clone()),
             dirt_road_art: ["surface.shoulder", "surface.dirt_road"].map(|id| art[id].clone()),
             channel: std::array::from_fn(|mask| meshes.add(crate::water::channel(mask))),
@@ -892,19 +863,6 @@ impl Scenery {
                             MeshMaterial3d(material.clone()),
                             NotShadowCaster,
                         ));
-                    }
-                    for [start, end] in road_paint(grid, cell, connected) {
-                        let center = start.midpoint(end);
-                        let direction = end - start;
-                        self.surface(
-                            parent,
-                            &self.materials[12],
-                            Transform::from_xyz(center.x, 0.011, center.y)
-                                .with_rotation(Quat::from_rotation_y(
-                                    direction.x.atan2(direction.y),
-                                ))
-                                .with_scale(Vec3::new(0.028, 1.0, direction.length() + 0.006)),
-                        );
                     }
                 }
                 CellObject::Fence | CellObject::Gate | CellObject::BrokenFence => {
@@ -1463,7 +1421,7 @@ mod tests {
     }
 
     #[test]
-    fn paved_markings_follow_the_axis_and_stop_at_dirt_and_junctions() {
+    fn mixed_road_junctions_keep_all_connected_arms() {
         let mut grid = WorldGrid::new(3, 3);
         let center = CellCoord::new(1, 1);
         let east = CellCoord::new(2, 1);
@@ -1471,21 +1429,16 @@ mod tests {
         let south = CellCoord::new(1, 2);
         grid.set_object(east, Some(CellObject::PavedRoad));
         grid.set_object(west, Some(CellObject::PavedRoad));
-        let paint = |grid: &WorldGrid| {
-            road_paint(grid, center, links(grid, center, &CellObject::PavedRoad))
-        };
-        assert_eq!(paint(&grid), vec![[Vec2::X * 0.31, Vec2::NEG_X * 0.31]]);
+        let arms = |grid: &WorldGrid| links(grid, center, &CellObject::PavedRoad);
+        assert_eq!(arms(&grid), [true, false, true, false]);
 
         grid.set_object(south, Some(CellObject::DirtRoad));
-        assert!(paint(&grid).is_empty());
+        assert_eq!(arms(&grid), [true, true, true, false]);
         grid.set_object(west, None);
-        assert_eq!(paint(&grid), vec![[Vec2::X * 0.06, Vec2::X * 0.31]]);
+        assert_eq!(arms(&grid), [true, true, false, false]);
 
         grid.set_object(south, Some(CellObject::PavedRoad));
-        let curve = paint(&grid);
-        assert_eq!(curve.first().unwrap()[0], Vec2::X * 0.36);
-        assert_eq!(curve.last().unwrap()[1], Vec2::Y * 0.36);
-        assert!(curve.windows(2).all(|pair| pair[0][1] == pair[1][0]));
+        assert_eq!(arms(&grid), [true, true, false, false]);
     }
 
     #[test]

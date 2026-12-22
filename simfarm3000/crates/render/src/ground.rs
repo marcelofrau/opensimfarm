@@ -10,6 +10,7 @@ use sf3k_sim::{CellCoord, TerrainKind, WorldGrid};
 use std::f32::consts::TAU;
 
 pub(crate) const MEADOW_Y: f32 = -0.025;
+pub(crate) const RIVER_Y: f32 = -0.005;
 
 /// Precomputed organic spatial noise & base RGB per vertex on the `MeadowCrossfade` mesh
 /// so seasonal ground transitions creep organically across the map in soft dappled patches
@@ -182,7 +183,8 @@ pub fn spawn(
         reflectance: 0.06,
         ..default()
     });
-    if let Some(surface) = shoreline_shaded(map, 0.24, -0.020, 0.42, |depth| {
+    let river = river_depths(map);
+    if let Some(surface) = shoreline_shaded(&river, 0.24, -0.020, 0.42, |depth| {
         let t = ((depth - 0.24) / 0.24).clamp(0.0, 1.0);
         let dry = srgb(242, 224, 184);
         let damp = srgb(186, 162, 126);
@@ -203,7 +205,7 @@ pub fn spawn(
         reflectance: 0.28,
         ..default()
     });
-    if let Some(surface) = shoreline_shaded(map, 0.37, -0.015, 0.42, |depth| {
+    if let Some(surface) = shoreline_shaded(&river, 0.37, -0.015, 0.42, |depth| {
         let t = ((depth - 0.37) / 0.20).clamp(0.0, 1.0);
         let wet_sand = srgb(162, 144, 114);
         let river_bed = srgb(98, 128, 122);
@@ -226,7 +228,7 @@ pub fn spawn(
         ..default()
     });
     commands.insert_resource(ShoreFoamMaterial(foam_mat.clone()));
-    if let Some(surface) = shoreline_shaded(map, 0.44, -0.010, 0.32, |depth| {
+    if let Some(surface) = shoreline_shaded(&river, 0.44, -0.010, 0.32, |depth| {
         let t = ((depth - 0.44) / 0.14).clamp(0.0, 1.0);
         let seafoam = srgb(218, 244, 242);
         let shallow = srgb(112, 198, 198);
@@ -240,7 +242,7 @@ pub fn spawn(
     }
 
     // 4. Main flowing stylized river surface with smooth shallow-turquoise -> deep-sapphire depth gradient
-    if let Some(surface) = shoreline_shaded(map, 0.49, -0.005, 0.26, |depth| {
+    if let Some(surface) = shoreline_shaded(&river, 0.49, RIVER_Y, 0.23, |depth| {
         let shallow = srgb(116, 198, 198);
         let mid = srgb(62, 146, 190);
         let deep = srgb(38, 102, 152);
@@ -671,8 +673,64 @@ fn feathered_terrain_surface(
 // Smooth water-density field sampled over a wider neighborhood so river shorelines curve
 // organically and vertex colors transition cleanly from shallow turquoise to deep cerulean.
 // Visual only; tools still pick and validate against the square simulation grid.
+fn river_depths(map: &WorldGrid) -> Vec<[(Vec2, f32); 4]> {
+    let w = map.width() as i32;
+    let h = map.height() as i32;
+    let water = |x: i32, z: i32| {
+        let cell = CellCoord::new(x.clamp(0, w - 1) as u32, z.clamp(0, h - 1) as u32);
+        f32::from(map.ground(cell) == TerrainKind::Water)
+    };
+    // Sample a cubic B-spline at quarter-cell intervals, sharing the same contour across layers.
+    let weights = |t: f32| {
+        [
+            (1. - t).powi(3) / 6.,
+            (4. - 6. * t * t + 3. * t.powi(3)) / 6.,
+            (1. + 3. * t + 3. * t * t - 3. * t.powi(3)) / 6.,
+            t.powi(3) / 6.,
+        ]
+    };
+    let stride = (w + 4) as usize;
+    let mut density = Vec::with_capacity(stride * (h + 4) as usize);
+    for z in -2..h + 2 {
+        for x in -2..w + 2 {
+            let sides = water(x - 1, z) + water(x + 1, z) + water(x, z - 1) + water(x, z + 1);
+            density.push(water(x, z) * 0.52 + sides * 0.12);
+        }
+    }
+    let sample = |x: i32, z: i32| {
+        let p = Vec2::new(x as f32, z as f32) * 0.25;
+        let base = p.floor();
+        let start = (base.y as i32 + 1) as usize * stride + (base.x as i32 + 1) as usize;
+        let wx = weights(p.x - base.x);
+        let mut depth = 0.;
+        for (row, wz) in weights(p.y - base.y).into_iter().enumerate() {
+            for (col, weight) in wx.into_iter().enumerate() {
+                depth += density[start + row * stride + col] * weight * wz;
+            }
+        }
+        (p, depth)
+    };
+    let mut river = Vec::new();
+    let mut row = vec![(Vec2::ZERO, 0.); 4 * w as usize + 1];
+    for z in -2..=4 * h - 2 {
+        let mut left = (Vec2::ZERO, 0.);
+        let mut above_left = left;
+        for x in -2..=4 * w - 2 {
+            let current = sample(x, z);
+            let above = std::mem::replace(&mut row[(x + 2) as usize], current);
+            let corners = [above_left, left, current, above];
+            left = current;
+            above_left = above;
+            if x > -2 && z > -2 && corners.iter().any(|corner| corner.1 >= 0.24) {
+                river.push(corners);
+            }
+        }
+    }
+    river
+}
+
 fn shoreline_shaded(
-    map: &WorldGrid,
+    river: &[[(Vec2, f32); 4]],
     threshold: f32,
     height: f32,
     uv_scale: f32,
@@ -680,58 +738,40 @@ fn shoreline_shaded(
 ) -> Option<Mesh> {
     let mut vertices = Vec::new();
     let mut colors = Vec::new();
-    let w = map.width() as i32;
-    let h = map.height() as i32;
-    let water = |x: i32, z: i32| {
-        let cell = CellCoord::new(x.clamp(0, w - 1) as u32, z.clamp(0, h - 1) as u32);
-        f32::from(map.ground(cell) == TerrainKind::Water)
-    };
-    let sample = |x: i32, z: i32| {
-        let p = Vec2::new(
-            (x as f32).clamp(-0.5, w as f32 - 0.5),
-            (z as f32).clamp(-0.5, h as f32 - 0.5),
-        );
-        let center = water(x, z);
-        let cardinals = water(x - 1, z) + water(x + 1, z) + water(x, z - 1) + water(x, z + 1);
-        let diagonals =
-            water(x - 1, z - 1) + water(x + 1, z - 1) + water(x - 1, z + 1) + water(x + 1, z + 1);
-        let depth = 0.44 * center + 0.10 * cardinals + 0.04 * diagonals;
-        (p, depth)
-    };
-    for z in -1..h {
-        for x in -1..w {
-            let corners = [
-                sample(x, z),
-                sample(x, z + 1),
-                sample(x + 1, z + 1),
-                sample(x + 1, z),
-            ];
-            if corners.iter().all(|corner| corner.1 < threshold) {
-                continue;
+    for corners in river {
+        if corners.iter().all(|corner| corner.1 < threshold) {
+            continue;
+        }
+        if corners.iter().all(|corner| corner.1 >= threshold) {
+            for i in [0, 1, 2, 0, 2, 3] {
+                let (p, depth) = corners[i];
+                vertices.push([p.x, height, p.y]);
+                colors.push(color_fn(depth).extend(1.0).to_array());
             }
-            let middle = (
-                (corners[0].0 + corners[2].0) * 0.5,
-                corners.iter().map(|corner| corner.1).sum::<f32>() * 0.25,
-            );
-            for i in 0..4 {
-                let triangle = [corners[i], corners[(i + 1) % 4], middle];
-                let mut polygon: Vec<(Vec2, f32)> = Vec::with_capacity(4);
-                for j in 0..3 {
-                    let (p, value) = triangle[j];
-                    let (next, next_value) = triangle[(j + 1) % 3];
-                    if value >= threshold {
-                        polygon.push((p, value));
-                    }
-                    if (value >= threshold) != (next_value >= threshold) {
-                        let t = (threshold - value) / (next_value - value);
-                        polygon.push((p.lerp(next, t), threshold));
-                    }
+            continue;
+        }
+        let middle = (
+            (corners[0].0 + corners[2].0) * 0.5,
+            corners.iter().map(|corner| corner.1).sum::<f32>() * 0.25,
+        );
+        for i in 0..4 {
+            let triangle = [corners[i], corners[(i + 1) % 4], middle];
+            let mut polygon: Vec<(Vec2, f32)> = Vec::with_capacity(4);
+            for j in 0..3 {
+                let (p, value) = triangle[j];
+                let (next, next_value) = triangle[(j + 1) % 3];
+                if value >= threshold {
+                    polygon.push((p, value));
                 }
-                for j in 1..polygon.len().saturating_sub(1) {
-                    for (p, depth) in [polygon[0], polygon[j], polygon[j + 1]] {
-                        vertices.push([p.x, height, p.y]);
-                        colors.push(color_fn(depth).extend(1.0).to_array());
-                    }
+                if (value >= threshold) != (next_value >= threshold) {
+                    let t = (threshold - value) / (next_value - value);
+                    polygon.push((p.lerp(next, t), threshold));
+                }
+            }
+            for j in 1..polygon.len().saturating_sub(1) {
+                for (p, depth) in [polygon[0], polygon[j], polygon[j + 1]] {
+                    vertices.push([p.x, height, p.y]);
+                    colors.push(color_fn(depth).extend(1.0).to_array());
                 }
             }
         }
@@ -741,7 +781,13 @@ fn shoreline_shaded(
     }
     let uv: Vec<_> = vertices
         .iter()
-        .map(|&[x, _, z]| [x * uv_scale, z * uv_scale])
+        .map(|&[x, _, z]| {
+            let warp = (z * 0.53 + (x * 0.81).sin()).sin() * 0.28;
+            [
+                (x + warp) * uv_scale,
+                (z + 0.18 * (x * 1.2 + z * 0.74).cos()) * uv_scale,
+            ]
+        })
         .collect();
     Some(
         Mesh::new(
@@ -756,4 +802,24 @@ fn shoreline_shaded(
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices),
     )
+}
+
+#[test]
+fn river_rounds_steps_and_reaches_map_edges() {
+    let mut grid = WorldGrid::new(9, 8);
+    assert!(river_depths(&grid).is_empty());
+    for z in 0..8 {
+        let start = if z < 4 { 2 } else { 3 };
+        for x in start..start + 3 {
+            grid.set_terrain(CellCoord::new(x, z), TerrainKind::Water);
+        }
+    }
+    let river = river_depths(&grid);
+    let points = || river.iter().flatten();
+    for z in [-0.5, 3.5, 7.5] {
+        assert!(points().any(|(p, d)| p.y == z && *d > 0.8));
+    }
+    let depth = |z| points().find(|(p, _)| *p == Vec2::new(2., z)).unwrap().1;
+    assert!(depth(3.) > depth(3.25) && depth(3.25) > depth(3.5));
+    assert!((depth(3.5) - 0.5).abs() < 0.01);
 }

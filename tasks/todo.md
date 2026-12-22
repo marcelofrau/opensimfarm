@@ -2,6 +2,18 @@
 
 Cartões de execução; `[x]` indica item implementado/aceito com evidência registrada, e `[ ]` indica item pendente (ou histórico substituído quando sinalizado). Caminhos relativos a `simfarm3000/`. O [plano mestre](../docs/simfarm-3000-plan.md) mantém o escopo integral e os gates; este arquivo define a ordem de ataque.
 
+## Retomada 2026-12-22
+
+Marcelo aceitou o visual atual para esta rodada. M3 continua aberto.
+
+- [x] Console arredondado com vidro fosco, cursor próprio, hora simulada e contador de sessão. O contador exclui pausas, ignora o multiplicador de velocidade e reinicia ao abrir o jogo.
+- [x] Aplicados os 24 desenhos enviados: 14 ferramentas e 10 itens do Office. Os nomes aparecem nas dicas. A arte dos itens desativados está pronta; as ações continuam pendentes.
+- [x] Pastos sazonais, solo e sulcos com detalhes em pixel art. O outono preserva áreas verdes com folhas caídas. Margens suavizadas e grade abaixo da água.
+- [x] Estradas com 16 combinações de conexão por material. A versão final usa asfalto grafite com laterais brancas e centro amarelo tracejado. A terra tem grãos, pedras e marcas de roda suaves. Descartamos as placas de concreto e os sulcos rígidos que pareciam trilhos.
+- [x] `cargo test --release --workspace --quiet`: 111 testes em 14 suítes. Conferência visual em cena temporária com HUD, curvas, junções e encontro entre terra e asfalto. O mapa inicial permanece intacto.
+- [ ] Completar os ícones de Season, Zoom In, Zoom Out, Pause, Resume e Game Speed. Weather já está no Office.
+- [ ] Retomar os testes manuais dos itens 2–4 abaixo, incluindo cancelamento, vias paralelas, demolição e desempenho. A cena temporária não exercitou esses fluxos. Manter a fila de 2F sem avançar de marco.
+
 ## Retomada 2026-12-18
 
 **Checkpoint:** `dae0d2c` inclui fertilidade, tratamentos, save v8 e milho 3D. `572341d` inclui arte, HUD, estradas e `simfarm3000/assets/ui/` (16 PNGs originais e `frost.wesl`). Os experimentos `analyze_midi.py`, `music/{proposals,claude_proposals,simcity_snes}/` e os oito sprites `farmhouse_view_*`/`oak_view_*` ficaram fora do lote.

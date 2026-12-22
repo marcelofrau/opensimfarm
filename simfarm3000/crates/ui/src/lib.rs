@@ -57,6 +57,35 @@ impl HudAction {
 #[derive(Component)]
 struct Planned(&'static str);
 
+#[derive(Resource, Default, PartialEq)]
+pub struct Clocks {
+    pub minute: u64,
+    pub seconds: u64,
+}
+
+#[derive(Component)]
+enum ClockLabel {
+    Farm,
+    Session,
+}
+
+fn update_clocks(clocks: Res<Clocks>, mut labels: Query<(&ClockLabel, &mut Text)>) {
+    if !clocks.is_changed() {
+        return;
+    }
+    for (kind, mut text) in &mut labels {
+        let m = clocks.minute;
+        let s = clocks.seconds;
+        let value = match kind {
+            ClockLabel::Farm => format!("{:02}:{:02}", m / 60, m % 60),
+            ClockLabel::Session => format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60),
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}
+
 #[derive(Component)]
 enum Readout {
     Funds,
@@ -100,6 +129,7 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FullscreenMaterialPlugin::<FrostedDock>::default())
             .init_resource::<DebugHud>()
+            .init_resource::<Clocks>()
             .add_systems(Startup, spawn_hud)
             .add_systems(
                 PostStartup,
@@ -109,15 +139,17 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (scale_hud, update_hud).before(bevy::ui::UiSystems::Layout),
+                (scale_hud, update_hud, update_clocks).before(bevy::ui::UiSystems::Layout),
             );
     }
 }
 
-const INK: Color = Color::srgb_u8(46, 42, 26);
-const GREEN: Color = Color::srgb_u8(26, 73, 40);
-const PINE: Color = Color::srgb_u8(48, 72, 43);
-const CLAY: Color = Color::srgb_u8(132, 56, 26);
+const MINT: Color = Color::srgb_u8(164, 247, 207);
+const GOLD: Color = Color::srgb_u8(255, 208, 110);
+const MUTED: Color = Color::srgb_u8(190, 218, 216);
+const PINE: Color = Color::srgba_u8(100, 178, 162, 76);
+const HOVER: Color = Color::srgb_u8(43, 121, 113);
+const EDGE: Color = Color::srgba_u8(211, 255, 247, 95);
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
     Node {
@@ -130,15 +162,41 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
     }
 }
 
+fn glass(node: Node) -> impl Bundle {
+    (
+        Node {
+            border_radius: BorderRadius::all(px(26)),
+            border: UiRect::all(px(1)),
+            ..node
+        },
+        RelativeCursorPosition::default(),
+        BorderColor::all(EDGE),
+        BackgroundColor(Color::srgba_u8(8, 33, 43, 185)),
+    )
+}
+
 #[derive(Component)]
 pub struct MapLocator;
 
 #[derive(Component)]
 pub struct MiniMap;
 
-fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
+fn spawn_hud(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    window: Single<Entity, With<bevy::window::PrimaryWindow>>,
+) {
     use HudAction::*;
+    use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage};
+    commands
+        .entity(*window)
+        .insert(CursorIcon::Custom(CustomCursor::Image(CustomCursorImage {
+            handle: assets.load("ui/pointer.png"),
+            hotspot: (1, 1),
+            ..default()
+        })));
     let font: Handle<Font> = assets.load("fonts/IBMPlexSansCondensed-Bold.ttf");
+    let mono: Handle<Font> = assets.load("fonts/JetBrainsMono-Bold.ttf");
     let text = |value: &str, size: f32, color| {
         (
             Text::new(value),
@@ -165,27 +223,16 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
         },
     ));
     commands
-        .spawn((
-            ImageNode::new(assets.load("ui/console.png")),
-            RelativeCursorPosition::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(0),
-                left: px(3),
-                width: px(692),
-                height: px(146),
-                ..default()
-            },
-        ))
+        .spawn(glass(Node {
+            position_type: PositionType::Absolute,
+            bottom: px(12),
+            left: px(12),
+            width: px(720),
+            height: px(154),
+            ..default()
+        }))
         .with_children(|dock| {
-            dock.spawn((
-                Node {
-                    border_radius: BorderRadius::all(px(10)),
-                    ..rect(5., -318., 110., 328.)
-                },
-                RelativeCursorPosition::default(),
-                BackgroundColor(Color::srgba_u8(214, 219, 165, 119)),
-            ));
+            dock.spawn(glass(rect(-1., -323., 112., 316.)));
             // Keep the original palette's seven pairs together, including future tools.
             for (i, (action, name, path)) in [
                 (None, "Move", "ui/move.png"),
@@ -208,19 +255,19 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
             {
                 let mut image = ImageNode::new(assets.load(path));
                 if action.is_none() {
-                    image.color = Color::srgba(0.82, 0.82, 0.74, 0.55);
+                    image.color = Color::srgba(0.94, 0.97, 1.0, 0.72);
                 }
                 let mut button = dock.spawn((
                     RelativeCursorPosition::default(),
                     image,
                     BackgroundColor(Color::NONE),
                     Node {
-                        border_radius: BorderRadius::all(px(24)),
+                        border_radius: BorderRadius::all(px(12)),
                         ..rect(
-                            7. + (i % 2) as f32 * 53.,
-                            -315. + (i / 2) as f32 * 45.,
-                            53.,
-                            43.,
+                            4. + (i % 2) as f32 * 52.,
+                            -318. + (i / 2) as f32 * 44.,
+                            50.,
+                            41.,
                         )
                     },
                 ));
@@ -230,6 +277,56 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                     button.insert(Planned(name));
                 }
             }
+            let icons = assets.load("ui/office.png");
+            let mut icon = 0;
+            for (x, width, items) in [
+                (117., 68., &["Office"][..]),
+                (191., 174., &["Buy", "Sell", "Evaluation"]),
+                (371., 116., &["Map", "Weather"]),
+                (493., 226., &["Balance Sheet", "Bank", "Market", "Expert"]),
+            ] {
+                let height = if items.len() == 1 { 68. } else { 60. };
+                dock.spawn(glass(Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..rect(x, -7. - height, width, height)
+                }))
+                .with_children(|group| {
+                    for &name in items {
+                        group
+                            .spawn((
+                                Planned(name),
+                                RelativeCursorPosition::default(),
+                                BackgroundColor(Color::NONE),
+                                Node {
+                                    width: px((width - 4.) / items.len() as f32),
+                                    height: px(height - 5.),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    border_radius: BorderRadius::all(px(24)),
+                                    ..default()
+                                },
+                            ))
+                            .with_child((
+                                ImageNode {
+                                    rect: Some(Rect::new(
+                                        icon as f32 * 48.,
+                                        0.,
+                                        (icon + 1) as f32 * 48.,
+                                        48.,
+                                    )),
+                                    ..ImageNode::new(icons.clone())
+                                },
+                                Node {
+                                    width: px(48),
+                                    height: px(48),
+                                    ..default()
+                                },
+                            ));
+                        icon += 1;
+                    }
+                });
+            }
             dock.spawn((
                 Season,
                 RelativeCursorPosition::default(),
@@ -237,49 +334,16 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                 BackgroundColor(Color::NONE),
                 Node {
                     border_radius: BorderRadius::all(px(20)),
-                    ..rect(120., -32., 48., 39.)
+                    ..rect(286., 8., 40., 33.)
                 },
             ));
             dock.spawn((
-                RelativeCursorPosition::default(),
-                BackgroundColor(Color::srgba_u8(233, 228, 184, 177)),
+                BorderColor::all(GOLD),
                 Node {
-                    border_radius: BorderRadius::all(px(8)),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceEvenly,
-                    ..rect(171., -26., 515., 33.)
+                    border: UiRect::all(px(1)),
+                    border_radius: BorderRadius::all(px(21)),
+                    ..rect(7., 7., 106., 106.)
                 },
-            ))
-            .with_children(|office| {
-                for name in [
-                    "Buy",
-                    "Sell",
-                    "Evaluation",
-                    "Map",
-                    "Weather",
-                    "Balance Sheet",
-                    "Bank",
-                    "Market",
-                    "Expert",
-                ] {
-                    office
-                        .spawn((
-                            Planned(name),
-                            RelativeCursorPosition::default(),
-                            BackgroundColor(Color::srgba_u8(70, 77, 45, 142)),
-                            Node {
-                                padding: UiRect::axes(px(6), px(4)),
-                                border_radius: BorderRadius::all(px(5)),
-                                ..default()
-                            },
-                        ))
-                        .with_child(text(name, 13., Color::srgb_u8(255, 249, 218)));
-                }
-            });
-            dock.spawn((
-                Planned("Funds log"),
-                RelativeCursorPosition::default(),
-                rect(128., 44., 180., 27.),
             ));
             dock.spawn((
                 Map,
@@ -288,8 +352,8 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                 ImageNode::default(),
                 Node {
                     overflow: Overflow::clip(),
-                    border_radius: BorderRadius::all(px(8)),
-                    ..rect(15., 14., 92., 92.)
+                    border_radius: BorderRadius::all(px(18)),
+                    ..rect(10., 10., 100., 100.)
                 },
             ))
             .with_children(|map| {
@@ -304,12 +368,16 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                 ));
             });
             for (x, w, action, title, kind) in [
-                (12., 22., ZoomOut, "−", None),
-                (36., 49., Speed, "1x", Some(Readout::Speed)),
-                (87., 22., ZoomIn, "+", None),
-                (245., 59., Pause, "Pause", Some(Readout::Pause)),
+                (10., 47., ZoomOut, "−", None),
+                (63., 47., ZoomIn, "+", None),
+                (127., 80., Pause, "Pause", Some(Readout::Pause)),
+                (213., 55., Speed, "1x", Some(Readout::Speed)),
             ] {
-                let y = if action == Pause { 21. } else { 117. };
+                let y = if matches!(action, Pause | Speed) {
+                    79.
+                } else {
+                    116.
+                };
                 dock.spawn((
                     action,
                     RelativeCursorPosition::default(),
@@ -317,8 +385,8 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                     Node {
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
-                        border_radius: BorderRadius::all(px(5)),
-                        ..rect(x, y, w, 21.)
+                        border_radius: BorderRadius::all(px(14)),
+                        ..rect(x, y, w, 27.)
                     },
                 ))
                 .with_children(|button| {
@@ -328,22 +396,45 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
                     }
                 });
             }
-            for (caption, x, y) in [
-                ("FARM OFFICE", 134., 22.),
-                ("Balance", 136., 48.),
-                ("Fields", 136., 80.),
-                ("Farm report", 333., 14.),
-            ] {
-                dock.spawn((text(caption, 15., INK), rect(x, y, 108., 21.)));
+            dock.spawn((BackgroundColor(EDGE), rect(277., 17., 1., 83.)));
+            for (x, y, w) in [(121., 115., 591.), (284., 8., 426.)] {
+                dock.spawn((
+                    BackgroundColor(Color::srgba_u8(2, 20, 31, 104)),
+                    Node {
+                        border_radius: BorderRadius::all(px(18)),
+                        ..rect(x, y, w, 32.)
+                    },
+                ));
             }
+            dock.spawn((text("FARM TIME", 12., MUTED), rect(128., 8., 120., 17.)));
+            dock.spawn((text("Session", 13., MUTED), rect(128., 57., 55., 19.)));
+            for (kind, x, y, size, color) in [
+                (ClockLabel::Farm, 126., 19., 30., GOLD),
+                (ClockLabel::Session, 188., 55., 15., Color::WHITE),
+            ] {
+                dock.spawn((
+                    kind,
+                    Text::default(),
+                    TextFont {
+                        font: mono.clone().into(),
+                        font_size: FontSize::Px(size),
+                        ..default()
+                    },
+                    TextColor(color),
+                    rect(x, y, 125., 40.),
+                ));
+            }
+            dock.spawn((text("BALANCE", 12., MUTED), rect(291., 50., 120., 18.)));
+            dock.spawn((text("Fields", 14., MUTED), rect(291., 90., 55., 19.)));
+            dock.spawn((text("FARM REPORT", 12., MUTED), rect(415., 50., 150., 18.)));
             for (kind, x, y, w, size, color) in [
-                (Readout::Funds, 205., 46., 101., 18., GREEN),
-                (Readout::Fields, 205., 78., 96., 18., INK),
-                (Readout::Date, 440., 14., 232., 15., INK),
-                (Readout::Weather, 336., 41., 335., 15., PINE),
-                (Readout::Field, 336., 62., 335., 14., INK),
-                (Readout::Tool, 131., 117., 139., 14., CLAY),
-                (Readout::Selection, 275., 117., 407., 14., GREEN),
+                (Readout::Funds, 290., 62., 123., 22., MINT),
+                (Readout::Fields, 339., 90., 64., 14., Color::WHITE),
+                (Readout::Date, 332., 15., 218., 15., Color::WHITE),
+                (Readout::Weather, 550., 15., 160., 15., MINT),
+                (Readout::Field, 415., 67., 296., 13., Color::WHITE),
+                (Readout::Tool, 135., 120., 143., 15., GOLD),
+                (Readout::Selection, 290., 121., 420., 14., Color::WHITE),
             ] {
                 dock.spawn((kind, text("", size, color), rect(x, y, w, 40.)));
             }
@@ -355,8 +446,8 @@ fn scale_hud(
     mut scale: ResMut<UiScale>,
     mut glass: Single<&mut FrostedDock>,
 ) {
-    let factor = (window.width() / 704.)
-        .min(window.height() / 478.)
+    let factor = (window.width() / 744.)
+        .min(window.height() / 500.)
         .clamp(0.3, 1.);
     if scale.0 != factor {
         scale.0 = factor;
@@ -375,7 +466,10 @@ fn update_hud(
         &RelativeCursorPosition,
         Option<&mut BackgroundColor>,
     )>,
-    planned: Query<(&Planned, &RelativeCursorPosition)>,
+    mut planned: Query<
+        (&Planned, &RelativeCursorPosition, &mut BackgroundColor),
+        Without<HudAction>,
+    >,
     mut last: Local<Option<&'static str>>,
 ) {
     let mut hover = None;
@@ -387,11 +481,11 @@ fn update_hud(
             continue;
         };
         let color = if hud.tool == Some(*action) {
-            Color::srgb_u8(255, 193, 58)
+            Color::srgba_u8(255, 199, 85, 122)
         } else if cursor.cursor_over {
-            Color::srgb_u8(132, 85, 41)
+            HOVER
         } else if *action == HudAction::Pause && hud.paused {
-            CLAY
+            Color::srgb_u8(151, 74, 39)
         } else if matches!(
             action,
             HudAction::Speed | HudAction::Pause | HudAction::ZoomIn | HudAction::ZoomOut
@@ -402,10 +496,17 @@ fn update_hud(
         };
         bg.set_if_neq(BackgroundColor(color));
     }
-    let future = planned
-        .iter()
-        .find(|(_, cursor)| cursor.cursor_over)
-        .map(|(item, _)| item.0);
+    let mut future = None;
+    for (item, cursor, mut bg) in &mut planned {
+        if cursor.cursor_over {
+            future = Some(item.0);
+        }
+        bg.set_if_neq(BackgroundColor(if cursor.cursor_over {
+            PINE
+        } else {
+            Color::NONE
+        }));
+    }
     let hover = future.or(hover);
     if !hud.is_changed() && hover == *last {
         return;
@@ -425,7 +526,7 @@ fn update_hud(
                 None => hover.unwrap_or(&hud.selection).into(),
             },
             Readout::Field if hud.crop_status.is_empty() => {
-                "No fields planted.\nF12   Corn pilot and diagnostics".into()
+                "No fields planted.\nF12   Diagnostics".into()
             }
             Readout::Field => hud.crop_status.clone(),
             Readout::Debug => {

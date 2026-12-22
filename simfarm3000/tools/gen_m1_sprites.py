@@ -8,7 +8,7 @@ repository free of assets derived from the original SimFarm files.
 from pathlib import Path
 from math import sin, cos, tau, exp
 from random import Random
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 SIZE = (128, 64)
 CENTER = (64, 32)
@@ -49,38 +49,75 @@ def terrain(name, color, seed):
     save(image, f"terrain/{name}.png")
 
 
-def meadow():
-    size = 1024
-    random = Random(3000)
-    colors = [(116, 146, 83), (148, 157, 91), (79, 120, 84)]
-    patches = Image.new("L", (size, size), 128)
-    draw = ImageDraw.Draw(patches)
-    for _ in range(650):
-        x, y = random.randrange(size), random.randrange(size)
-        width, height = random.randrange(8, 24), random.randrange(7, 19)
-        draw.ellipse((x - width, y - height, x + width, y + height),
-                     fill=random.choice((78, 101, 150, 178)))
-    patch_values = patches.filter(ImageFilter.GaussianBlur(7)).tobytes()
-    pixels = []
-    for y in range(size):
-        for x in range(size):
-            region = sin(x / 113 + sin(y / 107)) + cos(y / 83 - x / 340)
-            warm = min(1, max(0, (region - 0.15) / 1.5))
-            cool = min(1, max(0, (-region - 0.15) / 1.5))
-            shade = (patch_values[y * size + x] - 128) / 10
-            pixels.append(tuple(round(base * (1 - warm - cool) + dry * warm + lush * cool + shade)
-                                for base, dry, lush in zip(*colors)) + (255,))
-    image = Image.new("RGBA", (size, size))
-    image.putdata(pixels)
-    draw = ImageDraw.Draw(image)
-    for _ in range(1700):
-        x, y = random.randrange(3, size - 3), random.randrange(3, size - 3)
-        red, green, blue, _ = pixels[y * size + x]
-        dark = (red - 5, green - 6, blue - 3, 255)
-        light = (red + 4, green + 4, blue + 2, 255)
-        draw.line([(x - 1, y - 2), (x, y), (x + 2, y - 1)], fill=dark)
-        draw.point((x, y - 2), fill=light)
-    save(image, "terrain/meadow.png")
+def ground_textures():
+    """Paint the repeating ground only. Seasonal variants share the same relief."""
+    rng = Random(3000)
+
+    def mottling(size, step):
+        # Wrap the two samples on either side of the bicubic kernel.
+        n = size // step
+        grid = rng.randbytes(n * n)
+        padded = Image.new('L', (n + 4, n + 4))
+        padded.putdata([grid[y % n * n + x % n]
+                        for y in range(-2, n + 2) for x in range(-2, n + 2)])
+        return padded.resize((size, size), Image.Resampling.BICUBIC,
+                             box=(2, 2, n + 2, n + 2)).tobytes()
+
+    def stamp(field, size, x, y, rows):
+        for dy, row in enumerate(rows):
+            for dx, shade in enumerate(row):
+                if shade:
+                    field[(y + dy) % size * size + (x + dx) % size] += shade
+
+    def paint(path, size, field, base, slope, leaves=False):
+        # A repeat boundary should be no sharper than the strongest interior step.
+        rows = [field[i:i + size] for i in range(0, len(field), size)]
+        for lines in (rows, list(zip(*rows))):
+            steps = [sum(abs(a - b) for a, b in zip(line, lines[i - 1]))
+                     for i, line in enumerate(lines)]
+            assert steps[0] <= max(steps[1:]), f"Visible repeat seam: {path}"
+        image = Image.new('RGBA', (size, size))
+        image.putdata([tuple(max(0, min(255, round(c + k * shade)))
+                             for c, k in zip(base, slope)) + (255,) for shade in field])
+        if leaves:
+            scatter = Random(1973)
+            pixels = image.load()
+            for _ in range(125):
+                x, y = scatter.randrange(size), scatter.randrange(size)
+                for _ in range(scatter.randint(2, 7)):
+                    u, v = x + scatter.randint(-9, 9), y + scatter.randint(-6, 6)
+                    color = scatter.choice(((193, 123, 44), (161, 79, 35), (214, 162, 56)))
+                    for dx, dy, rgb in [(0, 1, (96, 81, 42)), (1, 0, color), (0, 0, color),
+                                        (scatter.choice((0, 1)), -1, (222, 173, 71))]:
+                        pixels[(u + dx) % size, (v + dy) % size] = rgb + (255,)
+        save(image.resize((size * 2, size * 2), Image.Resampling.NEAREST), path)
+
+    size = 512
+    broad, patch, leaf = (mottling(size, step) for step in (64, 16, 4))
+    field = [round((a - 128) / 49 + (b - 128) / 78 + (c - 128) / 112)
+             for a, b, c in zip(broad, patch, leaf)]
+    for _ in range(1250):
+        x, y = rng.randrange(size), rng.randrange(size)
+        for _ in range(rng.randint(2, 6)):
+            stamp(field, size, x + rng.randint(-7, 7), y + rng.randint(-4, 4),
+                  rng.choice([((3, 0, 2), (1, -3, -2), (0, -2, 0)),
+                              ((0, 2, 3, 1), (-2, -2, 0, 0)), ((2, 1), (-2, 0))]))
+    paint('terrain/meadow.png', size, field, (109, 141, 72), (8, 5, 1))
+    paint('terrain/meadow_autumn.png', size, field, (112, 133, 69), (12, 5, 1), leaves=True)
+    paint('terrain/meadow_winter.png', size, field, (224, 230, 232), (5, 4, 3))
+
+    size = 128
+    earth, grit = (mottling(size, step) for step in (16, 4))
+    field = [round((a - 128) / 84 + (b - 128) / 83) for a, b in zip(earth, grit)]
+    for _ in range(380):
+        stamp(field, size, rng.randrange(size), rng.randrange(size),
+              rng.choice([((2, 1), (-2, -1)), ((0, 4, 2), (1, 0, -2), (-2, -3, 0)),
+                          ((-2, -1, 0), (0, 1, 2)), ((-2,),)]))
+    paint('textures/soil.png', size, field, (146, 103, 68), (8, 7, 5))
+    ridge = (-4, -4, -2, 0, 2, 3, 4, 4, 3, 2, 2, 1, 0, -1, -2, -3)
+    for i, value in enumerate(earth):
+        field[i] += ridge[(i // size + round((value - 128) / 90)) % len(ridge)]
+    paint('textures/plowed.png', size, field, (118, 77, 50), (8, 7, 5))
 
 
 def road(name, base, stripe):
@@ -330,25 +367,58 @@ def painted_surfaces():
 
 
 def paved_surfaces():
-    rng = Random(218)
-    for name, base, spread in (
-        ("asphalt", (79, 84, 83), 3),
-        ("shoulder", (151, 137, 108), 7),
-    ):
-        image = Image.new("RGBA", (64, 64))
-        for y in range(64):
-            for x in range(64):
-                u, v = x / 64 * tau, y / 64 * tau
-                patches = 2 * cos(2 * u - v) + 2 * sin(u + 3 * v)
-                grit = round(patches) + rng.randrange(-spread, spread + 1)
-                image.putpixel((x, y), (*(channel + grit for channel in base), 255))
-        for _ in range(26):
-            x, y = rng.randrange(64), rng.randrange(64)
-            shade = rng.choice((-12, -6, 9, 15))
-            for dx, dy in [(0, 0), (1, 0), (0, 1)]:
-                image.putpixel(((x + dx) % 64, (y + dy) % 64),
-                               (*(channel + shade for channel in base), 255))
-        save(image, f"textures/{name}.png")
+    """One painted tile per E/S/W/N connection mask, with a two-pixel gutter."""
+    asphalt = Image.new('RGB', (512, 512))
+    dirt = Image.new('RGB', asphalt.size)
+    for mask in range(16):
+        rng = Random(218)
+        arms = [(dx, dy) for bit, dx, dy in [(1, 1, 0), (2, 0, 1), (4, -1, 0), (8, 0, -1)]
+                if mask & bit]
+        street = Image.new('RGB', (128, 128), '#454851')
+        trail = Image.new('RGB', street.size, '#ad6637')
+        paint, soil = ImageDraw.Draw(street), ImageDraw.Draw(trail)
+        for _ in range(840):
+            x, y = rng.randrange(128), rng.randrange(128)
+            paint.line((x, y, x + rng.randrange(3), y), rng.choice(('#565962', '#383943', '#65656a')))
+        if len(arms) == 2:
+            (ax, ay), (bx, by) = arms
+            # A quadratic arc meets the adjacent straight at a right angle to its boundary.
+            arc = [(64 + round(62 * (ax * (1-t)**2 + bx * t**2)),
+                    64 + round(62 * (ay * (1-t)**2 + by * t**2))) for t in (i / 32 for i in range(33))]
+            paint.line(arc[10:23], '#ffd16a', 5, joint='curve')
+        elif len(arms) == 1:
+            dx, dy = arms[0]
+            paint.line((64 + dx * 8, 64 + dy * 8, 64 + dx * 28, 64 + dy * 28), '#ffd16a', 5)
+
+        # Broad sandy strokes drift across the trail and fade into junctions.
+        for y in range(128):
+            for x in range(128):
+                u, v = x - 64, y - 64
+                if len(arms) == 2 and mask not in (5, 10):
+                    cx, cy = (ax + bx) * 62, (ay + by) * 62
+                    band = abs(((u - cx)**2 + (v - cy)**2)**0.5 - 62)
+                    fade = 1
+                else:
+                    along, across = max(((u*dx + v*dy, v*dx - u*dy) for dx, dy in arms), default=(0, 0))
+                    band = abs(across - 3 * sin(along * tau / 62))
+                    fade = min(1, max(0, along / 40)) if len(arms) != 2 else 1
+                wear = max(0, 1 - abs(band - 16) / 9)
+                shade = round((-26 * wear - min(36, max(0, band - 27) * 2.2)) * fade)
+                trail.putpixel((x, y), (182 + shade, 133 + shade, 80 + shade))
+        for _ in range(820):
+            x, y = rng.randrange(128), rng.randrange(128)
+            shade = rng.choice((-23, -14, 10, 21))
+            color = tuple(c + shade for c in trail.getpixel((x, y)))
+            soil.line((x, y, x + rng.randrange(4), y), color)
+        for _ in range(24):
+            x, y = rng.randrange(6, 120), rng.randrange(6, 120)
+            soil.ellipse((x, y, x + 4, y + 3), '#805536')
+            soil.line((x + 1, y, x + 3, y), '#deac6d')
+        offset = (mask % 4 * 128, mask // 4 * 128)
+        asphalt.paste(street, offset)
+        dirt.paste(trail, offset)
+    save(asphalt.convert('RGBA'), 'textures/asphalt.png')
+    save(dirt.convert('RGBA'), 'textures/dirt_road.png')
 
 
 def scenery_shadow():
@@ -481,7 +551,7 @@ def cursor(name, color, inset):
 
 
 def main():
-    meadow()
+    ground_textures()
     building_art()
     small_details()
     water_current()

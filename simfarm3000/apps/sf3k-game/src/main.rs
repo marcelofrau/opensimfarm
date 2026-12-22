@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -46,6 +46,7 @@ fn main() {
             .after(toggle_pause),
     )
     .add_systems(FixedUpdate, advance_clock)
+    .add_systems(Update, update_clocks)
     .add_systems(PostStartup, record_scene_setup)
     .add_systems(PostUpdate, minimap.before(bevy::ui::UiSystems::Layout))
     .add_systems(Update, apply_commands.after(drag_input).before(sync_tiles))
@@ -103,6 +104,53 @@ fn hud_input(
             debug.speed_index =
                 (debug.speed_index + 1) % sf3k_render::seasons::SPEED_MULTIPLIERS.len()
         }
+    }
+}
+
+fn minute_of_day(tick: u64) -> u64 {
+    tick % TICKS_PER_DAY * 1440 / TICKS_PER_DAY
+}
+
+fn update_clocks(
+    time: Res<Time<Real>>,
+    world: Res<SimWorld>,
+    paused: Res<FarmPaused>,
+    mut elapsed: Local<Duration>,
+    mut clocks: ResMut<sf3k_ui::Clocks>,
+) {
+    if !paused.0 {
+        *elapsed += time.delta();
+    }
+    clocks.set_if_neq(sf3k_ui::Clocks {
+        minute: minute_of_day(world.0.tick),
+        seconds: elapsed.as_secs(),
+    });
+}
+
+#[test]
+fn clock_tracks_simulation_day() {
+    assert_eq!(minute_of_day(0), 0);
+    assert_eq!(minute_of_day(TICKS_PER_DAY - 1), 1434);
+    assert_eq!(minute_of_day(TICKS_PER_DAY), 0);
+    assert_eq!(minute_of_day(TICKS_PER_DAY * 73 + 1), 5);
+}
+
+#[test]
+fn session_excludes_pause_and_simulated_time_jumps() {
+    let mut app = App::new();
+    app.init_resource::<Time<Real>>()
+        .init_resource::<SimWorld>()
+        .init_resource::<sf3k_ui::Clocks>()
+        .insert_resource(FarmPaused(false))
+        .add_systems(Update, update_clocks);
+    for (paused, seconds, expected) in [(false, 2, 2), (true, 60, 2), (false, 3, 5)] {
+        app.world_mut().resource_mut::<FarmPaused>().0 = paused;
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs(seconds));
+        app.world_mut().resource_mut::<SimWorld>().0.tick += TICKS_PER_DAY;
+        app.update();
+        assert_eq!(app.world().resource::<sf3k_ui::Clocks>().seconds, expected);
     }
 }
 
@@ -261,7 +309,7 @@ fn sample_performance(
         metrics.date = calendar;
         metrics.fields = world.0.fields().len();
         metrics.weather = format!(
-            "{} °F     ·     Wind  {} mph",
+            "{}°F  ·  Wind {} mph",
             weather.temperature_f, weather.wind_mph
         );
     }

@@ -56,6 +56,9 @@ World visuals and 2D UI/card assets use two complementary pipelines registered i
    - Keep details broad enough to read at `1.0×` zoom without moiré, rely on vertex normals and world sunlight for form, and clamp atlas UVs away from swatch seams so linear filtering never bleeds across swatches.
 2. **2D Detail Cards, Overlays & UI Sprite Pipeline (active for cards/cursors/soil quads; planned M3 for Almanac/HUD/portraits)**:
    - Procedural starter generation lives in `simfarm3000/tools/gen_m1_sprites.py` (diamond soil/overlay/cursor PNGs, grass detail cards, smoke puffs, water current).
+   - The 14 toolbar PNGs and the 10 frames in `assets/ui/office.png` are crops from Marcelo's 4×6 transparent HUD sheet. The seasonal preview sun remains a separate asset.
+   - Regenerate the two road atlases from `simfarm3000/` with `python -B -c "from tools.gen_m1_sprites import paved_surfaces; paved_surfaces()"`. Each 512×512 atlas uses 16 connection masks in row-major order (east, south, west, north bits). `road.rs` draws the continuous edge lines on the mesh.
+   - Regenerate just the five ground textures from `simfarm3000/` with `python -B -c "from tools.gen_m1_sprites import ground_textures; ground_textures()"`. The full starter script also overwrites painted assets. The ground uses small pixel clusters for grass blades, earth clods and furrows. Seasonal palettes share the same pattern so details stay anchored during fades.
    - Illustrated M3/M4 2D assets (UI icons, advisor portraits, Almanac crop cards, weather sky banners) use consistent style prompts referencing the Visual Bible above (never copying original SimFarm pixels), normalized to crisp RGBA8 PNGs (`simfarm3000/tools/normalize_sprites.py`, planned M3).
 
 ### Automated Asset Validation (`cargo test -p sf3k-assets-meta`)

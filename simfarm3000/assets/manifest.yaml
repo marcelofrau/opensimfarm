@@ -4,8 +4,8 @@ tile_size_px: [128, 64]
 # Hand-painted Warcraft III-style stylized 3D textures & detail cards.
 # No files from extracted_assets/ are referenced.
 sprites:
-  surface.asphalt: {path: "sprites/textures/asphalt.png", size_px: [256, 256], anchor_px: [0, 0]}
-  surface.dirt_road: {path: "sprites/textures/dirt_road.png", size_px: [256, 256], anchor_px: [0, 0]}
+  surface.asphalt: {path: "sprites/textures/asphalt.png", size_px: [512, 512], anchor_px: [0, 0]}
+  surface.dirt_road: {path: "sprites/textures/dirt_road.png", size_px: [512, 512], anchor_px: [0, 0]}
   surface.shoulder: {path: "sprites/textures/shoulder.png", size_px: [256, 256], anchor_px: [0, 0]}
   surface.soil: {path: "sprites/textures/soil.png", size_px: [256, 256], anchor_px: [0, 0]}
   surface.plowed: {path: "sprites/textures/plowed.png", size_px: [256, 256], anchor_px: [0, 0]}

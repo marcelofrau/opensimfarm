@@ -293,7 +293,7 @@ pub(crate) fn style_for(season: Season) -> SeasonStyle {
                 lin(3.85, 2.10, 4.35),         // heavily snow-blanketed white winter pine!
             ],
             trunk_tint: Color::srgb(0.95, 0.98, 1.05),
-            grass_tint: Color::srgb(1.24, 1.30, 1.38),
+            grass_tint: Color::srgb(1.44, 0.90, 1.36),
             lawn_tint: Color::srgb(0.98, 1.00, 1.04),
             water_tint: Color::srgb(0.84, 0.94, 1.08),
             sun_color: Color::srgb(1.00, 0.96, 0.90),

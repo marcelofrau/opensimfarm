@@ -2,9 +2,9 @@
 
 Status: **M2 in progress.** M1 visuals accepted on Windows; Linux deferred. Cards 2A–2E and 2F climate/water (v7) and fertility/treatments (v8) are complete. Corn is playable. The catalog has 24 entries. The remaining crops, economy, town and `--report` still block M2.
 
-**Checkpoint (2026-12-18):** `dae0d2c` includes v8 and the 3D corn pilot. `572341d` adds the farm HUD, art and road changes. All 108 release tests passed. Resume with the [Windows visual checks](../tasks/todo.md#retomada-2026-12-18) before opening another milestone.
+**Checkpoint (2026-12-22):** The owner accepted the current HUD, seasonal ground, river and road visuals for this iteration. All 111 release tests passed across 14 suites. M3 remains open. See the [execution queue](../tasks/todo.md#retomada-2026-12-22) for remaining checks and 2F work.
 
-Date: 2026-12-18.
+Date: 2026-12-22.
 Decision owner: Marcelo Frauches.
 Purpose: Complete architectural contract, milestone execution blueprint, and agent-execution guide so small/specialized agents can implement SimFarm 3000 incrementally without guesswork, architectural drift, or silent regressions.
 
@@ -167,7 +167,7 @@ opensimfarm/
     │   ├── io/                      # .sfarm save/load + replay verifier
     │   ├── assets-meta/             # Manifest & balance catalog structs
     │   ├── render/                  # Bevy 3D ortho iso renderer + picking
-    │   ├── ui/                      # Bevy UI HUD (DebugHud today; SC4 HUD M3)
+    │   ├── ui/                      # Bevy farm console, tool palette and diagnostics
     │   └── audio/                   # Music mood router & SFX playback (M3)
     ├── data/
     │   └── catalog/                 # Human-editable crops, machines, animals, buildings, climates
@@ -180,7 +180,7 @@ opensimfarm/
         ├── manifest.yaml            # Semantic ID -> texture/sprite/audio mapping
         ├── sprites/                 # Hand-painted textures, buildings, props, roads, terrain, overlays, cursors
         ├── fonts/                   # OFL fonts (IBM Plex Sans Condensed, JetBrains Mono)
-        ├── ui/                      # HUD chrome, icons, portraits (planned M3)
+        ├── ui/                      # HUD icons, pointer and frosted glass shader; portraits pending
         └── audio/                   # Original music & SFX OGG/WAV (planned M3)
 ```
 
@@ -291,6 +291,8 @@ Every milestone ends with an explicit **Exit Gate** and owner review (`"sim"` / 
 - [ ] Build SC4/Cities-style Bevy UI HUD (`crates/ui`):
   - [x] Bottom-left console with date, current weather, funds, fields, speed, pause and F12 diagnostics. Keep the top clear during normal play.
   - [x] Interactive minimap with camera viewport and click-to-jump.
+  - [x] Rounded frosted console, simulation clock, active session timer, custom pointer, 14 tool icons and 10 Office icons. The session timer excludes pauses and resets on launch.
+  - [ ] Complete matching controls for Season, Zoom In, Zoom Out, Pause, Resume and Game Speed. Weather already has its own Office icon.
   - [ ] Finish the paired tool palette and office shortcuts. Seven tools are wired; disabled entries and remaining dialogs are tracked in [the execution queue](../tasks/todo.md#retomada-2026-12-18). Path costs still require simulation pricing.
   - Core dialogs: Crop Picker & Almanac, Field Inspector (moisture/soil/health gauges), Buy/Sell Shop, Bank/Loans, Market & Futures, Weather Forecast, Farm Bureau Evaluation, Town Vote, New Game / Climate Picker, Save/Load, Settings.
 - [ ] Implement overlay modes (SC3000 data views): Moisture/Irrigation overlay, Soil Fertility overlay, Ownership/Lot boundaries overlay.
